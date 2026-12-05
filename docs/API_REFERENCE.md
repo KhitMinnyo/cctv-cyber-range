@@ -4,10 +4,10 @@ Base URL for local Compose: `http://localhost:8000`. Interactive OpenAPI docs: `
 
 | Method | Path | Behavior |
 |---|---|---|
-| GET | `/api/health` | Health and compatibility-mode status |
-| GET | `/api/overview` | Dashboard counts derived from persisted inventory |
+| GET | `/api/health` | API health and explicit `network_emulation: not_implemented` status |
+| GET | `/api/overview` | Camera counts and vulnerable-profile metadata; unimplemented labs/findings are `null` |
 | GET | `/api/cameras` | List seeded camera records and feed URLs |
 | GET | `/api/cameras/{device_id}` | Return one camera by ID (case-insensitive) |
 | GET | `/api/cameras/{device_id}/mjpeg` | Multipart JPEG stream for an online camera |
 
-Feeds are synthetic and served over HTTP multipart MJPEG. RTSP, ONVIF, authentication, write operations, and device service endpoints are not available yet.
+Feeds are synthetic and served over HTTP multipart MJPEG. `active_labs` and `security_findings` are `null` until those engines exist; `vulnerable_profiles` is only the number of records with a vulnerable profile label. RTSP, ONVIF, authentication, write operations, and device service endpoints are not available yet.

@@ -6,7 +6,9 @@ type Camera = {
   ip_address: string; mac_address: string; vlan: number; location: string
   profile: string; status: string; recording: boolean; motion: boolean; stream_url: string
 }
-type Overview = { total_cameras: number; online_cameras: number; offline_cameras: number; recording_cameras: number; network_mode: string; network_status: string; active_labs: number; security_findings: number }
+type Overview = { total_cameras: number; online_cameras: number; offline_cameras: number; recording_cameras: number; network_mode: string; network_status: string; active_labs: number | null; vulnerable_profiles: number; security_findings: number | null }
+
+const supportedViews = new Set(['Overview', 'Live cameras', 'Devices'])
 
 const navigation = [
   { title: 'CONTROL', links: [{ label: 'Overview', icon: LayoutDashboard }, { label: 'Live cameras', icon: Video }, { label: 'Devices', icon: Cpu }] },
@@ -20,50 +22,91 @@ function App() {
   const [selected, setSelected] = useState<Camera | null>(null)
   const [view, setView] = useState('Overview')
   const [error, setError] = useState('')
+  const [apiOnline, setApiOnline] = useState(false)
+  const [query, setQuery] = useState('')
+  const [cameraFilter, setCameraFilter] = useState('all')
+  const [layout, setLayout] = useState<'grid' | 'list'>('grid')
 
   useEffect(() => {
-    Promise.all([fetch('/api/cameras'), fetch('/api/overview')])
-      .then(async ([cameraResponse, overviewResponse]) => {
+    let mounted = true
+    let timer: number | undefined
+    const refresh = async () => {
+      try {
+        const [cameraResponse, overviewResponse] = await Promise.all([fetch('/api/cameras'), fetch('/api/overview')])
         if (!cameraResponse.ok || !overviewResponse.ok) throw new Error('API unavailable')
-        setCameras(await cameraResponse.json())
-        setOverview(await overviewResponse.json())
-      })
-      .catch(() => setError('Backend unavailable. Start the API to load the live range.'))
+        const [nextCameras, nextOverview] = await Promise.all([cameraResponse.json(), overviewResponse.json()])
+        if (mounted) {
+          setCameras(nextCameras)
+          setOverview(nextOverview)
+          setApiOnline(true)
+          setError('')
+        }
+      } catch {
+        if (mounted) {
+          setApiOnline(false)
+          setError('Backend unavailable. Start the API to load the camera inventory.')
+        }
+      } finally {
+        if (mounted) timer = window.setTimeout(refresh, 5000)
+      }
+    }
+    void refresh()
+    return () => {
+      mounted = false
+      window.clearTimeout(timer)
+    }
   }, [])
+
+  const normalizedQuery = query.trim().toLowerCase()
+  const visibleCameras = cameras.filter(camera => {
+    const matchesQuery = !normalizedQuery || [camera.id, camera.name, camera.ip_address, camera.mac_address, camera.location, camera.model].some(value => value.toLowerCase().includes(normalizedQuery))
+    const matchesFilter = cameraFilter === 'all'
+      || (cameraFilter === 'online' && camera.status === 'online')
+      || (cameraFilter === 'offline' && camera.status !== 'online')
+      || (cameraFilter === 'recording' && camera.recording)
+      || (cameraFilter === 'motion' && camera.motion)
+      || (cameraFilter === 'vlan-10' && camera.vlan === 10)
+      || (cameraFilter === 'vlan-20' && camera.vlan === 20)
+    return matchesQuery && matchesFilter
+  })
 
   return <div className="app-shell">
     <aside className="sidebar">
       <div className="brand"><div className="brand-mark"><Aperture size={21} strokeWidth={1.8} /></div><div><strong>sentinel<span>.</span></strong><small>CYBER RANGE / 01</small></div></div>
       <div className="workspace"><div className="workspace-icon"><Command size={15} /></div><div><small>WORKSPACE</small><strong>Facility Alpha</strong></div><ChevronDown size={14} className="muted" /></div>
-      <nav>{navigation.map(group => <section className="nav-group" key={group.title}><label>{group.title}</label>{group.links.map(link => <button key={link.label} className={`nav-link ${view === link.label ? 'active' : ''}`} onClick={() => setView(link.label)}><link.icon size={16} strokeWidth={1.8} /><span>{link.label}</span>{link.label === 'Vulnerabilities' && <i className="nav-count">09</i>}</button>)}</section>)}</nav>
+      <nav>{navigation.map(group => <section className="nav-group" key={group.title}><label>{group.title}</label>{group.links.map(link => <button key={link.label} disabled={!supportedViews.has(link.label)} title={supportedViews.has(link.label) ? undefined : 'Not implemented in this phase'} className={`nav-link ${view === link.label ? 'active' : ''}`} onClick={() => supportedViews.has(link.label) && setView(link.label)}><link.icon size={16} strokeWidth={1.8} /><span>{link.label}</span>{!supportedViews.has(link.label) && <i className="nav-planned">SOON</i>}</button>)}</section>)}</nav>
       <div className="sidebar-bottom"><div className="help-row"><CircleHelp size={16} /> Documentation <span>↗</span></div><div className="user-card"><div className="avatar">KH</div><div><strong>Range operator</strong><small>Local administrator</small></div><Settings size={15} className="muted" /></div></div>
     </aside>
 
     <main className="main-area">
-      <header className="topbar"><div className="crumb">Facility Alpha <span>/</span> <strong>{view}</strong></div><div className="top-actions"><div className="system-state"><span className="pulse-dot" /> RANGE ONLINE <b>·</b> COMPATIBILITY MODE</div><button className="icon-button" aria-label="Search"><Search size={17} /></button><button className="icon-button notification" aria-label="Notifications"><Bell size={17} /><i /></button><div className="top-avatar">KH</div></div></header>
+      <header className="topbar"><div className="crumb">Facility Alpha <span>/</span> <strong>{view}</strong></div><div className="top-actions"><div className="system-state"><span className={apiOnline ? 'pulse-dot' : 'offline-dot'} /> API {apiOnline ? 'CONNECTED' : 'OFFLINE'} <b>·</b> COMPATIBILITY MODE</div><label className="search-control"><Search size={15} /><input aria-label="Search cameras" value={query} onChange={event => setQuery(event.target.value)} placeholder="Search cameras" /></label></div></header>
       <div className="content">
-        <div className="page-heading"><div><div className="eyebrow"><span>MONITORING / LIVE</span><i /> LOCAL ENVIRONMENT</div><h1>Good morning, operator<span>.</span></h1><p>Your range is active. Here’s the current facility overview.</p></div><button className="date-chip"><span className="live-tiny" /> LIVE VIEW <span className="date-divider" /> <span className="clock">{new Date().toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' })}</span></button></div>
+        <div className="page-heading"><div><div className="eyebrow"><span>{view === 'Overview' ? 'MONITORING / SUMMARY' : view === 'Devices' ? 'INVENTORY / CAMERAS' : 'MONITORING / LIVE'}</span><i /> LOCAL ENVIRONMENT</div><h1>{view === 'Overview' ? <>Range overview<span>.</span></> : view === 'Devices' ? <>Camera inventory<span>.</span></> : <>Live cameras<span>.</span></>}</h1><p>{view === 'Overview' ? 'Current API-backed camera inventory and platform capabilities.' : `${visibleCameras.length} of ${cameras.length} cameras match the current search and filters.`}</p></div><div className="date-chip"><span className={apiOnline ? 'live-tiny' : 'offline-dot'} /> {apiOnline ? 'API RESPONDING' : 'API UNAVAILABLE'}</div></div>
         {error && <div className="api-warning">{error}</div>}
-        <section className="metrics-grid">
-          <Metric title="CAMERAS ONLINE" value={overview?.online_cameras ?? '—'} unit={`/ ${overview?.total_cameras ?? '—'}`} icon={<Video size={17} />} note="Across 2 network segments" trend="+2.4%" />
-          <Metric title="ACTIVE LAB SESSIONS" value={overview?.active_labs ?? '—'} unit="sessions" icon={<Activity size={17} />} note="No active exercises" trend="READY" />
-          <Metric title="VULNERABLE PROFILES" value={overview?.security_findings ?? '—'} unit="devices" icon={<ShieldAlert size={17} />} note="Profile metadata only" trend="REVIEW" warning />
+        {view === 'Overview' && <section className="metrics-grid">
+          <Metric title="CAMERAS ONLINE" value={overview?.online_cameras ?? '—'} unit={`/ ${overview?.total_cameras ?? '—'}`} icon={<Video size={17} />} note={`${overview?.offline_cameras ?? '—'} offline · API inventory`} trend={apiOnline ? 'CURRENT' : 'OFFLINE'} />
+          <Metric title="ACTIVE LAB SESSIONS" value={overview?.active_labs ?? '—'} unit="sessions" icon={<Activity size={17} />} note="Lab engine not implemented" trend="NOT BUILT" />
+          <Metric title="VULNERABLE PROFILES" value={overview?.vulnerable_profiles ?? '—'} unit="devices" icon={<ShieldAlert size={17} />} note="Profile metadata only" trend="REVIEW" warning />
           <Metric title="RECORDING FLAGS" value={overview?.recording_cameras ?? '—'} unit="cameras" icon={<Database size={17} />} note="No NVR storage in Phase 1" trend="METADATA" />
-        </section>
+        </section>}
 
-        <section className="section-head"><div><div className="section-kicker">FACILITY MONITORING</div><h2>Live camera feeds <span className="feed-count">{cameras.length.toString().padStart(2, '0')}</span></h2></div><div className="section-controls"><button className="filter-button"><span className="status-dot" /> All cameras <ChevronDown size={13} /></button><button className="view-button selected"><div className="grid-symbol" /></button><button className="view-button"><span className="list-symbol" /></button></div></section>
-        <section className="camera-grid">{cameras.map((camera, index) => <button className="camera-card" key={camera.id} onClick={() => setSelected(camera)}>
-          <div className="camera-video"><img src={camera.stream_url} alt={`${camera.id} live view from ${camera.location}`} loading={index > 5 ? 'lazy' : 'eager'} /><div className="video-shade" /><div className="camera-code"><span className="camera-live-dot" />{camera.id}</div><div className="camera-time">{camera.ip_address}</div><div className="video-bottom"><span><Radio size={12} /> LIVE</span><span>640×360 · 2 FPS</span></div><div className="expand-icon"><Eye size={15} /></div></div>
-          <div className="camera-meta"><div className="camera-name"><strong>{camera.name}</strong><span className="online-label">ONLINE</span></div><div className="camera-location"><Map size={12} />{camera.location}</div><div className="camera-foot"><span><Wifi size={12} /> VLAN {camera.vlan}</span><span className={camera.motion ? 'motion-on' : ''}><Activity size={12} />{camera.motion ? 'MOTION' : 'NO MOTION'}</span><span>{camera.recording ? <><span className="recording-dot" /> REC</> : <><Play size={11} /> IDLE</>}</span></div></div>
-        </button>)}</section>
+        <section className="section-head"><div><div className="section-kicker">{view === 'Devices' ? 'DEVICE MANAGEMENT' : 'FACILITY MONITORING'}</div><h2>{view === 'Devices' ? 'Camera devices' : 'Live camera feeds'} <span className="feed-count">{visibleCameras.length.toString().padStart(2, '0')}</span></h2></div><div className="section-controls"><select className="filter-button" aria-label="Filter cameras" value={cameraFilter} onChange={event => setCameraFilter(event.target.value)}><option value="all">All cameras</option><option value="online">Online</option><option value="offline">Offline</option><option value="recording">Recording</option><option value="motion">Motion</option><option value="vlan-10">VLAN 10</option><option value="vlan-20">VLAN 20</option></select><button className={`view-button ${layout === 'grid' ? 'selected' : ''}`} aria-label="Grid view" aria-pressed={layout === 'grid'} onClick={() => setLayout('grid')}><div className="grid-symbol" /></button><button className={`view-button ${layout === 'list' ? 'selected' : ''}`} aria-label="List view" aria-pressed={layout === 'list'} onClick={() => setLayout('list')}><span className="list-symbol" /></button></div></section>
+        {visibleCameras.length ? <section className={`camera-grid ${layout === 'list' ? 'list-layout' : ''}`}>{visibleCameras.map((camera, index) => <button className="camera-card" key={camera.id} onClick={() => setSelected(camera)} aria-label={`Open ${camera.id} details`}>
+          <div className="camera-video">{camera.status === 'online' ? <img src={camera.stream_url} alt={`${camera.id} synthetic live view from ${camera.location}`} loading={index > 5 ? 'lazy' : 'eager'} /> : <div className="camera-offline">CAMERA OFFLINE</div>}<div className="video-shade" /><div className="camera-code"><span className={`camera-live-dot ${camera.status !== 'online' ? 'inactive' : ''}`} />{camera.id}</div><div className="camera-time">{camera.ip_address}</div><div className="video-bottom"><span>{camera.status === 'online' ? <><Radio size={12} /> LIVE</> : 'OFFLINE'}</span><span>640×360 · 2 FPS</span></div><div className="expand-icon"><Eye size={15} /></div></div>
+          <div className="camera-meta"><div className="camera-name"><strong>{camera.name}</strong><span className={`online-label ${camera.status !== 'online' ? 'offline-label' : ''}`}>{camera.status.toUpperCase()}</span></div><div className="camera-location"><Map size={12} />{camera.location}</div><div className="camera-foot"><span><Wifi size={12} /> VLAN {camera.vlan}</span><span className={camera.motion ? 'motion-on' : ''}><Activity size={12} />{camera.motion ? 'MOTION' : 'NO MOTION'}</span><span>{camera.recording ? <><span className="recording-dot" /> REC</> : <><Play size={11} /> IDLE</>}</span></div></div>
+        </button>)}</section> : <div className="empty-state">No cameras match this search and filter.</div>}
 
-        <section className="lower-grid"><div className="panel network-panel"><div className="panel-heading"><div><span className="section-kicker">INVENTORY METADATA</span><h3>Logical segments</h3></div><span className="tag neutral">NOT PROVISIONED</span></div><div className="network-diagram"><div className="network-node router"><div><Network size={16} /></div><strong>INVENTORY</strong><small>No virtual bridge</small></div><div className="net-line" /><div className="segment-list"><div className="segment-row"><span className="segment-marker mint" /><div><strong>CAMERA VLAN 10</strong><small>192.168.10.0/24 · metadata</small></div><b>{cameras.filter(camera => camera.vlan === 10).length.toString().padStart(2, '0')} DEVICES</b></div><div className="segment-row"><span className="segment-marker blue" /><div><strong>CAMERA VLAN 20</strong><small>192.168.20.0/24 · metadata</small></div><b>{cameras.filter(camera => camera.vlan === 20).length.toString().padStart(2, '0')} DEVICES</b></div><div className="segment-row disabled"><span className="segment-marker amber" /><div><strong>OPERATOR VLAN 30</strong><small>192.168.30.0/24</small></div><b>NOT PROVISIONED</b></div></div></div><div className="panel-note"><ShieldCheck size={14} /> Linux namespace emulation requires a supported Linux host.</div></div>
-          <div className="panel events-panel"><div className="panel-heading"><div><span className="section-kicker">SYSTEM ACTIVITY</span><h3>Recent events</h3></div><button className="text-button">View all <span>↗</span></button></div><div className="event-list"><Event color="mint" icon={<Video size={14} />} title="Camera inventory seeded" sub="12 devices registered · Initial setup" time="NOW" /><Event color="blue" icon={<Wifi size={14} />} title="Segment topology loaded" sub="VLAN 10 · VLAN 20 · Compatibility" time="1M" /><Event color="amber" icon={<ShieldAlert size={14} />} title="Lab profile enabled" sub="Synthetic vulnerable profiles available" time="2M" /></div></div></section>
-        <footer><span>© 2026 SENTINEL CYBER RANGE</span><span><span className="live-tiny" /> ALL SYSTEMS OPERATIONAL</span><span>BUILD 0.1.0 · PHASE 1</span></footer>
+        {view === 'Overview' && <section className="lower-grid"><div className="panel network-panel"><div className="panel-heading"><div><span className="section-kicker">INVENTORY METADATA</span><h3>Logical segments</h3></div><span className="tag neutral">NOT PROVISIONED</span></div><div className="network-diagram"><div className="network-node router"><div><Network size={16} /></div><strong>INVENTORY</strong><small>No virtual bridge</small></div><div className="net-line" /><div className="segment-list"><div className="segment-row"><span className="segment-marker mint" /><div><strong>CAMERA VLAN 10</strong><small>192.168.10.0/24 · metadata</small></div><b>{cameras.filter(camera => camera.vlan === 10).length.toString().padStart(2, '0')} DEVICES</b></div><div className="segment-row"><span className="segment-marker blue" /><div><strong>CAMERA VLAN 20</strong><small>192.168.20.0/24 · metadata</small></div><b>{cameras.filter(camera => camera.vlan === 20).length.toString().padStart(2, '0')} DEVICES</b></div><div className="segment-row disabled"><span className="segment-marker amber" /><div><strong>OPERATOR VLAN 30</strong><small>192.168.30.0/24</small></div><b>NOT PROVISIONED</b></div></div></div><div className="panel-note"><ShieldCheck size={14} /> Inventory values are not configured network interfaces.</div></div>
+          <div className="panel events-panel"><div className="panel-heading"><div><span className="section-kicker">IMPLEMENTATION STATUS</span><h3>Platform capabilities</h3></div></div><div className="event-list"><Event color={apiOnline ? 'mint' : 'amber'} icon={<Activity size={14} />} title={apiOnline ? 'Inventory API responding' : 'Inventory API unavailable'} sub="Polled from the backend every 5 seconds" time={apiOnline ? 'LIVE' : 'DOWN'} /><Event color="blue" icon={<Video size={14} />} title="Synthetic MJPEG source" sub="Generated frame feed; not RTSP or camera footage" time="READY" /><Event color="amber" icon={<Network size={14} />} title="Layer 2/3 emulation" sub="Not implemented; IP/MAC/VLAN are metadata" time="PLANNED" /></div></div></section>}
+        <footer><span>© 2026 SENTINEL CYBER RANGE</span><span><span className={apiOnline ? 'live-tiny' : 'offline-dot'} /> {apiOnline ? 'INVENTORY API RESPONDING' : 'INVENTORY API UNAVAILABLE'}</span><span>BUILD 0.1.0 · PHASE 1</span></footer>
       </div>
     </main>
-    {selected && <div className="modal-backdrop" onClick={() => setSelected(null)}><div className="camera-modal" onClick={event => event.stopPropagation()}><button className="modal-close" onClick={() => setSelected(null)}>×</button><img src={selected.stream_url} alt={`${selected.id} live stream`} /><div className="modal-details"><div><span className="section-kicker">DEVICE DETAILS</span><h2>{selected.name} <small>{selected.id}</small></h2></div><div className="detail-grid"><span>Address<strong>{selected.ip_address}</strong></span><span>Hardware address<strong>{selected.mac_address}</strong></span><span>Profile<strong>{selected.profile.toUpperCase()}</strong></span><span>Model / firmware<strong>{selected.model} · {selected.firmware}</strong></span><span>Location<strong>{selected.location}</strong></span><span>Segment<strong>VLAN {selected.vlan}</strong></span></div></div></div></div>}
+    {selected && <CameraDetails camera={selected} onClose={() => setSelected(null)} />}
   </div>
+}
+
+function CameraDetails({ camera, onClose }: { camera: Camera; onClose: () => void }) {
+  return <div className="modal-backdrop" onClick={onClose}><div className="camera-modal" role="dialog" aria-modal="true" aria-labelledby="camera-dialog-title" onClick={event => event.stopPropagation()}><button className="modal-close" aria-label="Close camera details" onClick={onClose}>×</button>{camera.status === 'online' ? <img src={camera.stream_url} alt={`${camera.id} synthetic live stream`} /> : <div className="camera-modal-offline">This camera is offline.</div>}<div className="modal-details"><div><span className="section-kicker">DEVICE DETAILS</span><h2 id="camera-dialog-title">{camera.name} <small>{camera.id}</small></h2></div><div className="detail-grid"><span>Address<strong>{camera.ip_address}</strong></span><span>Hardware address<strong>{camera.mac_address}</strong></span><span>Profile<strong>{camera.profile.toUpperCase()}</strong></span><span>Model / firmware<strong>{camera.model} · {camera.firmware}</strong></span><span>Location<strong>{camera.location}</strong></span><span>Segment<strong>VLAN {camera.vlan}</strong></span></div></div></div></div>
 }
 
 function Metric({ title, value, unit, icon, note, trend, warning = false }: { title: string; value: number | string; unit: string; icon: React.ReactNode; note: string; trend: string; warning?: boolean }) {

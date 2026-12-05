@@ -4,52 +4,50 @@ Last updated: 2026-12-05
 
 ## Environment
 
-- OS/architecture: macOS Darwin 27.2, arm64.
-- Memory: 24 GiB.
-- Python: 3.9.6.
-- Node.js/npm: 26.14.0 / 11.21.3.
-- Docker and Docker Compose: not installed; container build/run cannot be verified here.
-- `ffmpeg`, `ip`, `nft`, and `dnsmasq`: unavailable on this host.
-- Linux namespaces, VLAN, ARP, and nftables: unsupported in this macOS execution environment.
+- OS/architecture: macOS Darwin 27.2, arm64; 24 GiB RAM.
+- Python: 3.9.6. Node.js/npm: 26.14.0 / 11.21.3.
+- Docker/Compose, FFmpeg, iproute2, nftables, and dnsmasq are unavailable.
+- Native Linux namespace, VLAN, ARP, and nftables operations are unsupported here; none were attempted.
 
-## Phase 1 checklist
+## Current Phase
 
-- [x] Repository structure, backend/frontend foundations, Compose files.
-- [x] SQLAlchemy device table and Alembic baseline.
-- [x] Idempotent seed for twelve unique inventory records.
-- [x] FastAPI health, overview, camera list/detail, and live MJPEG endpoints.
-- [x] React dashboard and responsive live camera inventory.
-- [x] API tests authored and executed: 3 passed.
-- [x] Backend and frontend dependencies installed; production frontend build succeeds.
-- [x] Initial Alembic migration applied successfully to a clean SQLite database.
-- [x] Local API smoke test: health endpoint, 12 camera records across VLAN metadata 10/20, and multipart MJPEG stream verified.
-- [x] Built frontend preview returned HTTP 200 with the expected page title.
-- [x] `npm audit`: zero reported vulnerabilities.
-- [x] Shell script syntax and `git diff --check` pass.
-- [ ] Docker Compose build/start and health checks. Blocked: Docker absent.
-- [ ] RTSP/MediaMTX, ONVIF, NVR, Kali connectivity, and Linux network provisioning. Not implemented.
+The existing Phase 1 foundation is audited and stabilized. The dashboard now has working inventory search/filters, grid/list layout, 5-second API refresh, and API-backed connection/camera status. Unimplemented navigation is disabled. Application startup upgrades SQLite through Alembic; compatible unversioned Phase 1 tables are adopted without dropping camera data. Tests use isolated temporary databases.
 
-## Feature truth table
+## Feature Truth Table
 
 | Feature | State |
 |---|---|
-| Dashboard, API, SQLite camera inventory | Implemented; backend tests and live API smoke test pass |
-| Twelve unique camera records | Implemented; verified by test and API smoke test |
-| Continuous browser feed | Synthetic MJPEG implemented; stream headers and frame bytes verified |
-| Docker Compose packaging | Authored; not run because Docker is unavailable |
-| Independent network interfaces and real VLAN/IP/MAC provisioning | Not implemented |
-| RTSP / MediaMTX | Not implemented |
-| ONVIF discovery/device/media | Not implemented |
-| DHCP, DNS, routing, nftables and Kali network | Not implemented |
-| NVR recording and playback | Not implemented |
-| Labs, vulnerability engine, authentication | Not implemented |
+| FastAPI health/overview/camera list/detail | Implemented and tested |
+| 12 unique camera inventory records | Implemented and tested; addresses are metadata |
+| Synthetic camera MJPEG | Implemented and tested; not RTSP or real camera footage |
+| Dashboard search, filters, grid/list, API polling | Implemented and frontend-tested |
+| Alembic startup migration, existing schema adoption, safe downgrade refusal | Implemented and migration-tested with 12 rows preserved |
+| Compose configuration | Authored; build/start blocked because Docker is absent |
+| Reset script confirmation | Implemented; destructive confirmation path not executed |
+| Independent HTTP/HTTPS camera services | Not implemented |
+| RTSP / MediaMTX / FFmpeg publishing | Not implemented |
+| ONVIF / WS-Discovery | Not implemented |
+| Real interfaces, IP/MAC, VLAN, DHCP, DNS, routing, ARP, firewall | Not implemented |
+| Kali connectivity | Not implemented |
+| NVR ingest, recording, playback | Not implemented |
+| Vulnerability behavior/findings and hands-on labs | Not implemented; profile values are labels only |
+| Authentication, audit log, event persistence, WebSocket updates | Not implemented |
+| Playwright browser tests | Not implemented; current frontend tests use Vitest/jsdom |
 
-## Verification Commands
+## Verification Results
 
-- `.venv/bin/python -m pytest -q` -> 3 passed.
-- `npm run build` -> TypeScript check and Vite production build passed.
-- `npm audit` -> zero vulnerabilities.
-- `DATABASE_URL=sqlite:///./data/migration-check.db .venv/bin/alembic -c backend/alembic.ini upgrade head` -> initial migration applied.
-- Local Uvicorn smoke test -> `/api/health` OK, 12 camera records returned, and MJPEG multipart headers/frame boundary received.
-- `npm run preview -- --port 4173` smoke test -> HTTP 200.
-- Docker Compose build/start -> not run; Docker CLI is absent on this host.
+- Backend: `.venv/bin/python -m pytest -q` -> 5 passed.
+- Backend also verified from `backend/` working directory -> 5 passed.
+- Frontend: `npm test` -> 3 passed.
+- Frontend: `npm run build` -> TypeScript check and Vite build passed.
+- Frontend: `npm audit` -> zero vulnerabilities.
+- Alembic test starts from a legacy ORM-created, unversioned device table and verifies all 12 rows remain after upgrade.
+- Isolated API smoke test: health reports `network_emulation: not_implemented`; 12 unique IP/MAC records load; labs and findings are `null`, while the 9 vulnerable profile labels are counted separately.
+- `bash -n scripts/*.sh` and `git diff --check` -> passed.
+- Docker Compose, RTSP/ONVIF interoperability, and network connectivity tests -> not run; required tools/environment unavailable.
+
+## Next Milestone
+
+Implement actual RTSP/ONVIF services and test with independent clients in a supported container/Linux environment. Real layer-2/3 emulation requires a dedicated Linux VM and explicit approval before privileged network modifications. NVR, controlled vulnerability scenarios, and labs depend on those services and isolation controls.
+
+See [DEVELOPMENT_AUDIT.md](DEVELOPMENT_AUDIT.md) and [TESTING.md](TESTING.md) for audit findings and detailed coverage.

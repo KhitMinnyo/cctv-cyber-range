@@ -26,16 +26,17 @@ macOS and Docker Desktop run only the web/API compatibility mode. They cannot pr
 - Seeded twelve-camera SQLite inventory, including unique lab IP/MAC identities across VLAN 10 and 20.
 - Camera list/detail/overview and health API endpoints.
 - Per-camera animated synthetic MJPEG streams with live timestamps and unique camera overlays.
-- Responsive dark dashboard with camera grid, facility status, and device detail modal.
+- Responsive dark dashboard with API polling, camera search, status/VLAN/recording/motion filters, grid/list views, offline indicators, and device details.
 - Compose services with persistent database, loopback-only port bindings, health checks, restart policies, and container memory limits.
-- Initial Alembic migration and API tests.
+- Alembic-managed startup migration that adopts the existing unversioned Phase 1 device table without dropping camera records.
+- Isolated backend API/migration tests and frontend interaction tests.
 
 ## Development
 
 ```sh
 cd backend && python3 -m pip install -r requirements-dev.txt
-cd ../frontend && npm install && npm run build
+cd ../frontend && npm install && npm test && npm run build
 cd ../backend && python3 -m pytest -q
 ```
 
-Status and limitations: [docs/DEVELOPMENT_STATUS.md](docs/DEVELOPMENT_STATUS.md). Setup details: [docs/INSTALLATION.md](docs/INSTALLATION.md).
+Status and limitations: [docs/DEVELOPMENT_STATUS.md](docs/DEVELOPMENT_STATUS.md). Audit: [docs/DEVELOPMENT_AUDIT.md](docs/DEVELOPMENT_AUDIT.md). Setup details: [docs/INSTALLATION.md](docs/INSTALLATION.md).

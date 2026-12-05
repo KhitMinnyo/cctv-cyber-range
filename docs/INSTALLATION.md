@@ -2,7 +2,7 @@
 
 ## Docker Compose
 
-Run `./scripts/install.sh`, then `./scripts/start.sh`. The installer checks Docker/Compose and identifies macOS compatibility mode. The dashboard binds to loopback at port 8080; the API at port 8000. Use `./scripts/health-check.sh`, `./scripts/stop.sh`, `./scripts/backup.sh`, or the confirmed destructive `./scripts/reset.sh` as needed.
+Run `./scripts/install.sh`, then `./scripts/start.sh`. The installer checks Docker/Compose and identifies macOS compatibility mode. The dashboard binds to loopback at port 8080; the API at port 8000. Alembic upgrades run automatically at API startup. Use `./scripts/health-check.sh`, `./scripts/stop.sh`, or `./scripts/backup.sh` as needed. `./scripts/reset.sh` asks for the exact word `RESET`, then removes Compose containers and the persistent database volume; this is destructive and cannot be undone without a backup.
 
 ## Local development
 
@@ -15,7 +15,7 @@ python -m pip install -r backend/requirements-dev.txt
 make dev-api
 ```
 
-In another terminal install frontend packages from `frontend/` and run `npm run dev`. The development UI is served on port 5173 and proxies the API to port 8000.
+In another terminal install frontend packages from `frontend/` and run `npm run dev`. The development UI is served on loopback port 5173 and proxies the API to loopback port 8000. Run `npm test` and `npm run build` in `frontend/` to verify the UI.
 
 ## Full Linux networking
 

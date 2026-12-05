@@ -6,7 +6,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .database import Base, engine, get_db
+from .database import SessionLocal, get_db, migrate_database
 from .models import Device
 from .seed import seed_devices
 from .video import mjpeg_stream
@@ -14,8 +14,8 @@ from .video import mjpeg_stream
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    Base.metadata.create_all(bind=engine)
-    with Session(engine) as db:
+    migrate_database()
+    with SessionLocal() as db:
         seed_devices(db)
     yield
 
@@ -25,14 +25,14 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:8080"],
     allow_credentials=False,
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET"],
     allow_headers=["Content-Type"],
 )
 
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "mode": "compatibility", "network_emulation": "not_available_on_macos"}
+    return {"status": "ok", "mode": "compatibility", "network_emulation": "not_implemented"}
 
 
 def serialize_device(device: Device):
@@ -88,6 +88,7 @@ def overview(db: Session = Depends(get_db)):
         "recording_cameras": sum(device.recording for device in devices),
         "network_mode": "compatibility",
         "network_status": "dashboard-only",
-        "active_labs": 0,
-        "security_findings": sum(device.profile == "vulnerable" for device in devices),
+        "active_labs": None,
+        "vulnerable_profiles": sum(device.profile == "vulnerable" for device in devices),
+        "security_findings": None,
     }

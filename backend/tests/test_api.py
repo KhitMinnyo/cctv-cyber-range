@@ -9,6 +9,7 @@ def test_health():
         response = client.get("/api/health")
     assert response.status_code == 200
     assert response.json()["status"] == "ok"
+    assert response.json()["network_emulation"] == "not_implemented"
 
 
 def test_seeded_inventory_has_twelve_unique_devices():
@@ -20,6 +21,16 @@ def test_seeded_inventory_has_twelve_unique_devices():
     assert len({camera["ip_address"] for camera in cameras}) == 12
     assert len({camera["mac_address"] for camera in cameras}) == 12
     assert {camera["vlan"] for camera in cameras} == {10, 20}
+
+
+def test_overview_does_not_present_unimplemented_findings_or_labs_as_zero():
+    with TestClient(app) as client:
+        response = client.get("/api/overview")
+    overview = response.json()
+    assert response.status_code == 200
+    assert overview["active_labs"] is None
+    assert overview["security_findings"] is None
+    assert overview["vulnerable_profiles"] == 9
 
 
 def test_camera_feed_frame_is_valid_jpeg():
