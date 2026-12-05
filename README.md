@@ -1,0 +1,41 @@
+# CCTV Cyber Range
+
+An isolated training platform foundation for CCTV security research. Phase 1 provides a FastAPI/SQLite inventory API, twelve uniquely identified camera records, animated per-camera MJPEG feeds, and a React control-room dashboard.
+
+> **Current scope:** this is the Phase 1 dashboard/compatibility MVP, not yet a full network cyber range. It does not currently emulate independent network interfaces or implement RTSP, ONVIF, DHCP, routing, or Kali connectivity. See [development status](docs/DEVELOPMENT_STATUS.md).
+
+## Quick start
+
+Requirements: Docker Engine with Compose v2. The Compose frontend binds to `127.0.0.1:8080`, and the API binds to `127.0.0.1:8000`.
+
+```sh
+./scripts/install.sh
+./scripts/start.sh
+```
+
+Open <http://localhost:8080>. API documentation is at <http://localhost:8000/docs>.
+
+For local development without Compose, install `backend/requirements-dev.txt`, run the API with `make dev-api`, and install frontend dependencies with `npm install` in `frontend/` followed by `npm run dev`. The Vite server proxies `/api` to port 8000.
+
+## Host support
+
+macOS and Docker Desktop run only the web/API compatibility mode. They cannot provide the host Linux namespaces, bridges, VLAN interfaces, ARP behavior, nftables, or host networking needed by the planned full range. Full network emulation is targeted at a dedicated native Ubuntu Linux host/VM and is not implemented in this phase. Do not expose the services to untrusted networks.
+
+## Current features
+
+- Seeded twelve-camera SQLite inventory, including unique lab IP/MAC identities across VLAN 10 and 20.
+- Camera list/detail/overview and health API endpoints.
+- Per-camera animated synthetic MJPEG streams with live timestamps and unique camera overlays.
+- Responsive dark dashboard with camera grid, facility status, and device detail modal.
+- Compose services with persistent database, loopback-only port bindings, health checks, restart policies, and container memory limits.
+- Initial Alembic migration and API tests.
+
+## Development
+
+```sh
+cd backend && python3 -m pip install -r requirements-dev.txt
+cd ../frontend && npm install && npm run build
+cd ../backend && python3 -m pytest -q
+```
+
+Status and limitations: [docs/DEVELOPMENT_STATUS.md](docs/DEVELOPMENT_STATUS.md). Setup details: [docs/INSTALLATION.md](docs/INSTALLATION.md).

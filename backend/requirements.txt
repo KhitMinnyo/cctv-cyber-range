@@ -1,0 +1,5 @@
+fastapi>=0.110,<0.116
+uvicorn[standard]>=0.27,<0.35
+SQLAlchemy>=2.0,<2.1
+alembic>=1.13,<2
+pillow>=10.2,<12
