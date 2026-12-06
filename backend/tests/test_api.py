@@ -21,6 +21,9 @@ def test_seeded_inventory_has_twelve_unique_devices():
     assert len({camera["ip_address"] for camera in cameras}) == 12
     assert len({camera["mac_address"] for camera in cameras}) == 12
     assert {camera["vlan"] for camera in cameras} == {10, 20}
+    assert all(camera["rtsp_status"] == "not_configured" for camera in cameras)
+    assert all(camera["rtsp_url"] is None for camera in cameras)
+    assert next(camera for camera in cameras if camera["id"] == "CAM-03")["rtsp_requires_auth"] is True
 
 
 def test_overview_does_not_present_unimplemented_findings_or_labs_as_zero():
@@ -31,6 +34,16 @@ def test_overview_does_not_present_unimplemented_findings_or_labs_as_zero():
     assert overview["active_labs"] is None
     assert overview["security_findings"] is None
     assert overview["vulnerable_profiles"] == 9
+
+
+def test_rtsp_url_uses_configured_public_base(monkeypatch):
+    monkeypatch.setenv("RTSP_PUBLIC_BASE_URL", "rtsp://localhost:8554/")
+    with TestClient(app) as client:
+        response = client.get("/api/cameras/CAM-03")
+    camera = response.json()
+    assert response.status_code == 200
+    assert camera["rtsp_url"] == "rtsp://localhost:8554/cam-03/stream1"
+    assert camera["rtsp_requires_auth"] is True
 
 
 def test_camera_feed_frame_is_valid_jpeg():

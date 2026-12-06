@@ -1,12 +1,38 @@
 services:
+  mediamtx:
+    image: bluenviron/mediamtx:1.22.1
+    volumes:
+      - ./streaming/mediamtx.yml:/mediamtx.yml:ro
+    environment:
+      MTX_AUTHINTERNALUSERS_0_PASS: ${RTSP_PUBLISH_PASSWORD:-range-publish-lab}
+      MTX_AUTHINTERNALUSERS_2_PASS: ${RTSP_SECURE_PASSWORD:-range-secure-lab}
+    ports:
+      - "127.0.0.1:8554:8554/tcp"
+    restart: unless-stopped
+    mem_limit: 256m
+  stream-publisher:
+    build: ./streaming
+    environment:
+      RTSP_PUBLISH_PASSWORD: ${RTSP_PUBLISH_PASSWORD:-range-publish-lab}
+    depends_on:
+      - mediamtx
+    restart: unless-stopped
+    mem_limit: 512m
   api:
     build: ./backend
     environment:
       DATABASE_URL: sqlite:////app/data/cctv-range.db
+      MEDIAMTX_API_URL: http://mediamtx:9997
+      RTSP_PUBLIC_BASE_URL: rtsp://localhost:8554
     volumes:
       - range-data:/app/data
     ports:
       - "127.0.0.1:8000:8000"
+    depends_on:
+      mediamtx:
+        condition: service_started
+      stream-publisher:
+        condition: service_started
     healthcheck:
       test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/health')"]
       interval: 20s

@@ -22,6 +22,9 @@ const cameras = Array.from({ length: 12 }, (_, index) => {
     recording: number % 2 === 0,
     motion: number % 3 === 0,
     stream_url: `/api/cameras/CAM-${String(number).padStart(2, '0')}/mjpeg`,
+    rtsp_url: null,
+    rtsp_status: 'not_configured',
+    rtsp_requires_auth: number === 3 || number === 8 || number === 11,
   }
 })
 

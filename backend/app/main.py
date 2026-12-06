@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from .database import SessionLocal, get_db, migrate_database
 from .models import Device
 from .seed import seed_devices
+from .streaming import rtsp_statuses, rtsp_url
 from .video import mjpeg_stream
 
 
@@ -35,7 +36,7 @@ def health():
     return {"status": "ok", "mode": "compatibility", "network_emulation": "not_implemented"}
 
 
-def serialize_device(device: Device):
+def serialize_device(device: Device, stream_status: str = "not_configured"):
     return {
         "id": device.device_id,
         "name": device.name,
@@ -51,13 +52,17 @@ def serialize_device(device: Device):
         "recording": device.recording,
         "motion": device.motion,
         "stream_url": f"/api/cameras/{device.device_id}/mjpeg",
+        "rtsp_url": rtsp_url(device.device_id),
+        "rtsp_status": stream_status,
+        "rtsp_requires_auth": device.profile == "secure",
     }
 
 
 @app.get("/api/cameras")
 def list_cameras(db: Session = Depends(get_db)):
     devices = db.scalars(select(Device).order_by(Device.device_id)).all()
-    return [serialize_device(device) for device in devices]
+    statuses = rtsp_statuses(device.device_id for device in devices)
+    return [serialize_device(device, statuses[device.device_id]) for device in devices]
 
 
 @app.get("/api/cameras/{device_id}")
@@ -65,7 +70,8 @@ def get_camera(device_id: str, db: Session = Depends(get_db)):
     device = db.scalar(select(Device).where(Device.device_id == device_id.upper()))
     if device is None:
         raise HTTPException(status_code=404, detail="Camera not found")
-    return serialize_device(device)
+    statuses = rtsp_statuses([device.device_id])
+    return serialize_device(device, statuses[device.device_id])
 
 
 @app.get("/api/cameras/{device_id}/mjpeg")

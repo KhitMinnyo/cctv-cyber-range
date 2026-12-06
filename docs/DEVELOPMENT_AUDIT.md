@@ -37,7 +37,7 @@ Audit date: 2026-12-05. Repository inspected at commit `cb5e872` (`First Release
 | Low | Health response describes a host limitation inaccurately. | `network_emulation` says `not_available_on_macos` although network emulation is not implemented on any host. |
 | Low | TypeScript build outputs are tracked. | `vite.config.js`, declaration output, and `.tsbuildinfo` files are committed alongside the TypeScript config/source and can become stale. |
 
-## Feature Inventory
+## Feature Inventory at Audit Time
 
 | Feature | State |
 |---|---|
@@ -52,7 +52,7 @@ Audit date: 2026-12-05. Repository inspected at commit `cb5e872` (`First Release
 
 ## Next Work
 
-1. Proceed to real stream/protocol services (RTSP/ONVIF) only when dependencies and interoperability tooling can be run and verified.
+1. Implement ONVIF services with independent discovery/client validation.
 2. Implement network namespaces/bridges/VLAN/DHCP/DNS/firewall in a dedicated Linux VM after explicit approval for host-level networking changes.
 3. Add NVR recording, then controlled vulnerability profiles and labs on top of actual isolated services.
 
@@ -65,3 +65,4 @@ Audit date: 2026-12-05. Repository inspected at commit `cb5e872` (`First Release
 - Resolved: search, filters, grid/list layout, periodic inventory refresh, offline status, and enabled navigation views are API-backed; unimplemented sections are disabled.
 - Resolved: health and overview no longer report macOS-only networking limitation or fake zero lab/findings counts.
 - Resolved: TypeScript build no longer emits tracked JavaScript/declaration/build-info artifacts; generated stale files were removed.
+- Implemented after the initial audit: actual MediaMTX/FFmpeg RTSP streams with 12 paths, profile-based read authentication, API stream status, and tested RTSP interoperability. This remains compatibility mode and does not give each camera an independent IP interface.

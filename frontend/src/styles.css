@@ -11,3 +11,5 @@
 @media(max-width:900px){.nav-planned{display:none}.search-control input{width:85px}}
 @media(max-width:620px){.topbar{padding:0 12px}.crumb{display:none}.top-actions{width:100%;justify-content:space-between;gap:8px}.system-state{white-space:nowrap}.search-control{flex:1;max-width:170px}.search-control input{width:100%;min-width:0}}
 .camera-modal-offline{aspect-ratio:16/9;display:grid;place-items:center;color:#cf817b;background:#151d1a;font:12px 'DM Mono',monospace}
+.detail-grid strong{overflow-wrap:anywhere}
+.camera-indicators{display:flex;align-items:center;gap:6px}.rtsp-label{font:7px 'DM Mono',monospace;color:#b68b63}.rtsp-label.rtsp-ready{color:#8adbb0}

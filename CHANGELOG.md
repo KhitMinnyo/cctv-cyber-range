@@ -9,6 +9,8 @@
 - Add dashboard search, filters, grid/list layout, API polling, and API-backed camera/offline status; disable unfinished sections.
 - Report unavailable lab/findings and network emulation as unimplemented rather than successful zero counts.
 - Remove generated TypeScript output files and prevent future build output from polluting the source tree.
+- Add MediaMTX with 12 individual FFmpeg-published RTSP/H.264 paths, anonymous vulnerable-profile reads, authenticated secure-profile reads, and API-reported stream state.
+- Verify RTSP paths and access profiles with MediaMTX v1.22.1 and FFmpeg; add an optional native RTSP interoperability test.
 
 ## 0.1.0
 
