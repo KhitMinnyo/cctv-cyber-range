@@ -35,7 +35,7 @@ This roadmap distinguishes the current compatibility application/protocol stack 
 
 ## Resource and Dependency Planning
 
-These are sizing estimates, not benchmark results. Current Compose memory caps total about 1.9 GiB across six services. For the 12 FFmpeg publishers plus API/frontend and Docker overhead, plan at least 4 vCPU/8 GiB RAM for compatibility testing; profile before increasing stream settings. The current streams are 640x360@5 FPS except configured 800x450@6 FPS cameras. Per-camera encoders use one thread.
+These are sizing estimates, not benchmark results. Current Compose memory caps total about 3.6 GiB across eight services, including 1.5 GiB for the recorder. For 12 FFmpeg publishers, recorder readers/jobs, API/frontend, and Docker overhead, plan at least 8 vCPU/16 GiB RAM for integrated testing; profile before increasing stream settings. The current streams are 640x360@5 FPS except configured 800x450@6 FPS cameras. Per-camera encoders use one thread.
 
 Full Linux range planning target: 8 vCPU, 16 GiB RAM, and a dedicated 1 Gb/s isolated virtual network. NVR disk sizing must be selected with retention: at an assumed average 1 Mb/s per camera, 12 cameras produce approximately `12 * 1 Mb/s * 86400 / 8 = 129.6 GB/day` before filesystem/container overhead. This is an estimate, not a measured bitrate; use observed segment sizes before setting production retention/quota.
 
@@ -61,7 +61,7 @@ Do not persist passwords as plaintext. Existing `devices` data must remain reada
 - [ ] Run Compose on a Docker-capable host and verify generated config volume, container health, service dependency/restart behavior, persistent DB, and credential generation.
 - [ ] Verify RTSP with VLC/FFmpeg inside and outside Compose on loopback.
 - [ ] Verify ONVIF with independent clients inside Compose; confirm multicast limitations and document platform-specific discovery behavior.
-- [ ] Add camera HTTP/HTTPS management services only after selecting standards/profile behavior and credential policy.
+- [x] Add synthetic per-device HTTP/HTTPS management, profile behavior, service lifecycle, event notifications, and export/import with an explicit management credential policy.
 - [ ] Decide whether each camera needs a separate process/container or whether path-isolated MediaMTX plus ONVIF endpoints is sufficient for the compatibility deployment.
 
 ## Phase 3 — Full Linux Network Plane
@@ -85,7 +85,19 @@ Do not persist passwords as plaintext. Existing `devices` data must remain reada
 
 **Acceptance:** native-process acceptance passes against generated RTSP sources. Docker container acceptance remains pending on a Docker-capable host; filesystem free-space reporting does not include physical SMART health.
 
-## Phase 5 — Security Scenarios and Vulnerability Findings
+## Phase 5 — CCTV Device Behavior Engine
+
+- [x] Seven synthetic profiles: generic, ONVIF-compatible, legacy, secure, PTZ, misconfigured, and DVR/NVR.
+- [x] Persistent independent per-device profile/settings/service state, salted management credential hashes, health, time sync, restart/disconnect, and service enable/disable.
+- [x] Real HTTP and HTTPS management protocol endpoints with profile-specific authentication and synthetic service banners; no proprietary firmware compatibility claims.
+- [x] Configuration export/import and bounded persistent event log/SSE notifications.
+- [x] Independent HTTP/HTTPS client tests cover every profile, auth isolation, configuration persistence, service/network lifecycle, and profile service gating.
+- [ ] Dedicated namespaces/addresses per device; this remains a Phase 3 network-plane prerequisite and is not represented by path-based HTTP service identities.
+- [ ] Docker Compose listener/certificate/volume validation; blocked by missing Docker on the development host.
+
+**Acceptance:** profile and service behavior passes native HTTP/HTTPS/ONVIF client tests. Device HTTP paths are per-device but share emulator listeners/IPs; only the Linux network plane can provide independent L2/L3 addresses.
+
+## Phase 6 — Security Scenarios and Vulnerability Findings
 
 - [ ] Scenario-driven profile activation with explicit enable/disable state, cleanup, and safe defaults.
 - [ ] Findings backed by protocol evidence, affected service/device, severity, remediation, and lab reference.
@@ -93,7 +105,7 @@ Do not persist passwords as plaintext. Existing `devices` data must remain reada
 
 **Acceptance:** vulnerable services are unreachable unless a lab is active, only inside the range, and reset returns to secure/default state. Validate finding evidence with non-destructive protocol tests.
 
-## Phase 6 — Labs and Operations
+## Phase 7 — Labs and Operations
 
 - [ ] Lab/session/scoring schema and reproducible definitions.
 - [ ] Per-lab isolated target setup, Kali connectivity, evidence validation, hints, score, reset, and audit events.

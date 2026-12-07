@@ -1,0 +1,12 @@
+FROM python:3.12-slim
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates openssl tzdata && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY app ./app
+RUN useradd --create-home --uid 10001 range && mkdir -p /app/config /app/data && chown -R range:range /app
+USER range
+ENV CAMERA_CONFIG_DIR=/app/config DEVICE_STATE_PATH=/app/data/device-behavior.sqlite3
+EXPOSE 8092 8443
+CMD ["python", "-m", "app.device_service"]

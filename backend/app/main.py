@@ -1,10 +1,11 @@
 from contextlib import asynccontextmanager
 import os
 import re
+import time
 from typing import Optional
 from urllib.error import HTTPError, URLError
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response, StreamingResponse
 from sqlalchemy import select
@@ -12,6 +13,8 @@ from sqlalchemy.orm import Session
 
 from .database import SessionLocal, get_db, migrate_database
 from .camera_config import camera_by_id, camera_username
+from .device_models import DeviceCredentialsInput, DeviceProfileInput, DeviceRestartInput, DeviceServicesInput
+from .device_store import DeviceBehaviorStore
 from .models import Device
 from .nvr_client import nvr_camera_states, nvr_json, open_nvr
 from .nvr_models import RecordingPolicyInput
@@ -30,6 +33,7 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="CCTV Cyber Range API", version="0.1.0", lifespan=lifespan)
+device_store = DeviceBehaviorStore()
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:8080", "http://127.0.0.1:8080"],
@@ -59,22 +63,32 @@ def health():
 
 def serialize_device(device: Device, stream_status: str = "not_configured", onvif_state: str = "not_configured", control_state: str = "not_configured", recording_info=None):
     camera_config = camera_by_id(device.device_id)
+    behavior = device_store.get(device.device_id)
     stream = camera_config["stream"] if camera_config else {}
     stream_config = StreamConfiguration.model_validate(stream) if stream else None
     profile = camera_config.get("profile", device.profile) if camera_config else device.profile
     camera_status = device.status if stream_status == "not_configured" else stream_status
+    if behavior and behavior["status"] != "online":
+        camera_status = "offline"
+    onvif_device_state = "disabled" if behavior and not behavior["services"].get("onvif", False) else "offline" if behavior and behavior["status"] != "online" else onvif_state
     hls_state = stream_status if hls_url(device.device_id) else "not_configured"
     return {
         "id": device.device_id,
-        "name": camera_config["name"] if camera_config else device.name,
-        "manufacturer": camera_config["manufacturer"] if camera_config else device.manufacturer,
-        "model": camera_config["model"] if camera_config else device.model,
-        "firmware": camera_config["firmware"] if camera_config else device.firmware,
+        "name": behavior["settings"]["name"] if behavior else camera_config["name"] if camera_config else device.name,
+        "manufacturer": behavior["settings"]["manufacturer"] if behavior else camera_config["manufacturer"] if camera_config else device.manufacturer,
+        "model": behavior["settings"]["model"] if behavior else camera_config["model"] if camera_config else device.model,
+        "firmware": behavior["settings"]["firmware"] if behavior else camera_config["firmware"] if camera_config else device.firmware,
         "ip_address": camera_config["ip_address"] if camera_config else device.ip_address,
         "mac_address": camera_config["mac_address"] if camera_config else device.mac_address,
         "vlan": camera_config["vlan"] if camera_config else device.vlan,
-        "location": camera_config["location"] if camera_config else device.location,
+        "location": behavior["settings"]["location"] if behavior else camera_config["location"] if camera_config else device.location,
         "profile": profile,
+        "device_profile": behavior["profile_id"] if behavior else None,
+        "device_profile_label": behavior["profile_label"] if behavior else None,
+        "device_state": behavior["status"] if behavior else "not_configured",
+        "device_services": behavior["services"] if behavior else {},
+        "management_http_url": behavior["http_url"] if behavior else None,
+        "management_https_url": behavior["https_url"] if behavior else None,
         "status": camera_status,
         "recording": device.recording,
         "recording_state": recording_info["state"] if recording_info else "not_configured",
@@ -85,7 +99,7 @@ def serialize_device(device: Device, stream_status: str = "not_configured", onvi
         "rtsp_compat_url": rtsp_compat_url(device.device_id),
         "hls_url": hls_url(device.device_id),
         "onvif_xaddr": onvif_url(device.device_id),
-        "onvif_status": onvif_state,
+        "onvif_status": onvif_device_state,
         "rtsp_status": stream_status,
         "stream_configuration": stream_config.model_dump() if stream_config else None,
         "stream_status": StreamStatus(rtsp=stream_status, hls=hls_state).model_dump(),
@@ -179,6 +193,47 @@ def nvr_error(exc):
     raise HTTPException(status_code=502, detail="NVR service request failed") from exc
 
 
+def _trusted_dashboard(request: Request):
+    if request.headers.get("origin") not in {"http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:8080", "http://127.0.0.1:8080"}:
+        raise HTTPException(status_code=403, detail="Device changes require a trusted local dashboard origin")
+
+
+def _device_or_404(device_id: str):
+    device = device_store.get(device_id)
+    if not device:
+        raise HTTPException(status_code=404, detail="Device not found")
+    return device
+
+
+def _rtsp_lifecycle(device_id: str, enabled: bool):
+    if not camera_by_id(device_id):
+        return
+    try:
+        control_camera_stream(device_id, "start" if enabled else "stop")
+    except HTTPError as exc:
+        raise HTTPException(status_code=502, detail="Stream publisher rejected the device lifecycle change") from exc
+    except (URLError, OSError, RuntimeError) as exc:
+        raise HTTPException(status_code=503, detail="Stream publisher is unavailable") from exc
+
+
+def _finish_device_restart(device_id: str, delay: int):
+    time.sleep(delay)
+    device = device_store.get(device_id)
+    if device and device["connected"] and device["services"].get("rtsp") and camera_by_id(device_id):
+        try:
+            control_camera_stream(device_id, "start")
+        except (HTTPError, URLError, OSError, RuntimeError):
+            device_store.add_event(device_id, "rtsp_restart_failed", {})
+
+
+def _device_error(exc):
+    if isinstance(exc, KeyError):
+        raise HTTPException(status_code=404, detail="Device not found") from exc
+    if isinstance(exc, ValueError):
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    raise HTTPException(status_code=500, detail="Device behavior operation failed") from exc
+
+
 @app.get("/api/nvr/status")
 def nvr_status():
     try:
@@ -253,6 +308,148 @@ def nvr_camera_snapshot(device_id: str):
             return Response(response.read(), media_type=response.headers.get_content_type(), headers={"Cache-Control": "no-store"})
     except Exception as exc:
         nvr_error(exc)
+
+
+@app.get("/api/devices")
+def list_device_behaviors():
+    return device_store.list()
+
+
+@app.get("/api/devices/export")
+def export_device_behaviors():
+    return device_store.export_config()
+
+
+@app.post("/api/devices/import")
+def import_device_behaviors(document: dict, request: Request):
+    _trusted_dashboard(request)
+    previous = device_store.export_config()
+    before = {device["device_id"]: device for device in previous["devices"]}
+    changed_streams = []
+    try:
+        imported = device_store.import_config(document)
+        after = {device["device_id"]: device for device in imported["devices"]}
+        for device_id, old in before.items():
+            if not camera_by_id(device_id):
+                continue
+            old_active = old["connected"] and old["services"].get("rtsp", False)
+            new_active = after[device_id]["connected"] and after[device_id]["services"].get("rtsp", False)
+            if old_active != new_active:
+                _rtsp_lifecycle(device_id, new_active)
+                changed_streams.append((device_id, old_active))
+        return imported
+    except Exception as exc:
+        device_store.import_config(previous)
+        for device_id, old_active in changed_streams:
+            try:
+                _rtsp_lifecycle(device_id, old_active)
+            except HTTPException:
+                pass
+        if isinstance(exc, HTTPException):
+            raise exc
+        _device_error(exc)
+
+
+@app.get("/api/devices/{device_id}")
+def get_device_behavior(device_id: str):
+    return _device_or_404(device_id)
+
+
+@app.put("/api/devices/{device_id}/config")
+def update_device_behavior_config(device_id: str, values: dict, request: Request):
+    _trusted_dashboard(request)
+    _device_or_404(device_id)
+    try:
+        return device_store.update_settings(device_id, values)
+    except (KeyError, ValueError) as exc:
+        _device_error(exc)
+
+
+@app.put("/api/devices/{device_id}/credentials")
+def update_device_behavior_credentials(device_id: str, values: DeviceCredentialsInput, request: Request):
+    _trusted_dashboard(request)
+    _device_or_404(device_id)
+    try:
+        return device_store.set_credentials(device_id, values.username, values.password)
+    except (KeyError, ValueError) as exc:
+        _device_error(exc)
+
+
+@app.put("/api/devices/{device_id}/profile")
+def update_device_behavior_profile(device_id: str, values: DeviceProfileInput, request: Request):
+    _trusted_dashboard(request)
+    current = _device_or_404(device_id)
+    if values.profile_id not in device_store.profiles:
+        raise HTTPException(status_code=422, detail="Unknown device profile")
+    if (device_id.upper() == "NVR-01") != (values.profile_id == "dvr_nvr"):
+        raise HTTPException(status_code=422, detail="DVR/NVR profile is reserved for NVR-01")
+    target_services = device_store.profile_definition(values.profile_id)["services"]
+    old_active = current["connected"] and current["services"].get("rtsp", False)
+    new_active = current["connected"] and target_services.get("rtsp", False)
+    if old_active != new_active:
+        _rtsp_lifecycle(device_id.upper(), new_active)
+    try:
+        return device_store.change_profile(device_id, values.profile_id)
+    except (KeyError, ValueError) as exc:
+        _device_error(exc)
+
+
+@app.put("/api/devices/{device_id}/services")
+def update_device_behavior_services(device_id: str, values: DeviceServicesInput, request: Request):
+    _trusted_dashboard(request)
+    current = _device_or_404(device_id)
+    try:
+        device_store.validate_services(current["profile_id"], values.services)
+    except ValueError as exc:
+        _device_error(exc)
+    if "rtsp" in values.services and values.services["rtsp"] != current["services"].get("rtsp") and current["connected"]:
+        _rtsp_lifecycle(device_id.upper(), values.services["rtsp"])
+    try:
+        return device_store.set_services(device_id, values.services)
+    except (KeyError, ValueError) as exc:
+        _device_error(exc)
+
+
+@app.post("/api/devices/{device_id}/network/disconnect")
+def disconnect_device(device_id: str, request: Request):
+    _trusted_dashboard(request)
+    current = _device_or_404(device_id)
+    if current["connected"] and current["services"].get("rtsp") and camera_by_id(device_id):
+        _rtsp_lifecycle(device_id.upper(), False)
+    return device_store.set_connected(device_id, False)
+
+
+@app.post("/api/devices/{device_id}/network/connect")
+def connect_device(device_id: str, request: Request):
+    _trusted_dashboard(request)
+    current = _device_or_404(device_id)
+    if not current["connected"] and current["services"].get("rtsp") and camera_by_id(device_id):
+        _rtsp_lifecycle(device_id.upper(), True)
+    return device_store.set_connected(device_id, True)
+
+
+@app.post("/api/devices/{device_id}/restart", status_code=202)
+def restart_device(device_id: str, request: Request, background_tasks: BackgroundTasks, values: Optional[DeviceRestartInput] = None):
+    _trusted_dashboard(request)
+    current = _device_or_404(device_id)
+    if current["status"] == "disconnected":
+        raise HTTPException(status_code=409, detail="Reconnect the device before restarting it")
+    duration = values.duration_seconds if values else 2
+    if current["services"].get("rtsp") and camera_by_id(device_id):
+        _rtsp_lifecycle(device_id.upper(), False)
+    try:
+        result = device_store.restart(device_id, duration)
+    except (KeyError, ValueError) as exc:
+        _device_error(exc)
+    if current["services"].get("rtsp") and camera_by_id(device_id):
+        background_tasks.add_task(_finish_device_restart, device_id.upper(), duration)
+    return result
+
+
+@app.get("/api/devices/{device_id}/events")
+def read_device_events(device_id: str, after_id: int = 0, limit: int = 100):
+    _device_or_404(device_id)
+    return device_store.events(device_id, after_id, limit)
 
 
 @app.get("/api/overview")

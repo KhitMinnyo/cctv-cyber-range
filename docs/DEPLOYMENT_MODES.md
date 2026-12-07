@@ -2,7 +2,7 @@
 
 ## Mode A — macOS/Docker Desktop Compatibility
 
-Purpose: develop and operate the dashboard, SQLite-backed control API, MediaMTX/FFmpeg RTSP/HLS compatibility streams, and ONVIF SOAP/WS-Discovery process without claiming L2/L3 camera emulation.
+Purpose: develop and operate the dashboard, SQLite-backed control API, MediaMTX/FFmpeg RTSP/HLS compatibility streams, ONVIF SOAP/WS-Discovery, NVR, and synthetic HTTP/HTTPS device behaviors without claiming L2/L3 camera emulation.
 
 Published host listeners are bound to loopback:
 
@@ -13,9 +13,11 @@ Published host listeners are bound to loopback:
 | RTSP TCP | `127.0.0.1:8554` |
 | HLS diagnostic endpoint | `http://127.0.0.1:8888` (dashboard uses API proxy) |
 | ONVIF SOAP | `http://127.0.0.1:8081` |
+| Device HTTP | `http://127.0.0.1:8092/devices/{device_id}` |
+| Device HTTPS | `https://127.0.0.1:8445/devices/{device_id}` (self-signed local certificate) |
 | WS-Discovery UDP | `127.0.0.1:3702` port publication; multicast forwarding is platform-dependent and unverified |
 
-This mode has one Compose bridge. It does not provision per-camera IP/MAC interfaces, VLANs, ARP, routing, firewall rules, DHCP/DNS, Kali access, or network egress controls. Camera address fields are inventory metadata. Do not use this as a public-facing service or a security boundary.
+This mode has one Compose bridge. Device HTTP/HTTPS routes are distinct by device path and persistent behavior profile but share emulator listener IPs. It does not provision per-camera IP/MAC interfaces, VLANs, ARP, routing, firewall rules, DHCP/DNS, Kali access, or network egress controls. Camera address fields are inventory metadata. Do not use this as a public-facing service or a security boundary.
 
 ## Mode B — Full Ubuntu Linux Range (Not Implemented)
 

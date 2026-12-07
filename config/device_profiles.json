@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "profiles": {
+    "generic_ip_camera": {
+      "label": "Generic IP Camera",
+      "http_policy": "both",
+      "anonymous_read": false,
+      "ptz": false,
+      "capabilities": ["http", "https", "rtsp", "onvif", "events"],
+      "services": {"http": true, "https": true, "rtsp": true, "onvif": true, "events": true},
+      "banner_family": "RangeCam"
+    },
+    "onvif_camera": {
+      "label": "ONVIF-compatible Camera",
+      "http_policy": "both",
+      "anonymous_read": false,
+      "ptz": false,
+      "capabilities": ["http", "https", "rtsp", "onvif", "events"],
+      "services": {"http": true, "https": true, "rtsp": true, "onvif": true, "events": true},
+      "banner_family": "RangeONVIF"
+    },
+    "legacy_ip_camera": {
+      "label": "Legacy IP Camera",
+      "http_policy": "http_only",
+      "anonymous_read": false,
+      "ptz": false,
+      "capabilities": ["http", "rtsp", "onvif"],
+      "services": {"http": true, "https": false, "rtsp": true, "onvif": true, "events": false},
+      "banner_family": "RangeLegacy"
+    },
+    "secure_ip_camera": {
+      "label": "Secure IP Camera",
+      "http_policy": "https_only",
+      "anonymous_read": false,
+      "ptz": false,
+      "capabilities": ["https", "rtsp", "onvif", "events"],
+      "services": {"http": false, "https": true, "rtsp": true, "onvif": true, "events": true},
+      "banner_family": "RangeSecure"
+    },
+    "ptz_camera": {
+      "label": "PTZ Camera",
+      "http_policy": "both",
+      "anonymous_read": false,
+      "ptz": true,
+      "capabilities": ["http", "https", "rtsp", "onvif", "events", "ptz"],
+      "services": {"http": true, "https": true, "rtsp": true, "onvif": true, "events": true},
+      "banner_family": "RangePTZ"
+    },
+    "misconfigured_camera": {
+      "label": "Misconfigured Camera",
+      "http_policy": "http_only",
+      "anonymous_read": true,
+      "ptz": false,
+      "capabilities": ["http", "rtsp", "onvif", "events"],
+      "services": {"http": true, "https": false, "rtsp": true, "onvif": true, "events": true},
+      "banner_family": "RangeMisconfigured"
+    },
+    "dvr_nvr": {
+      "label": "DVR/NVR Device",
+      "http_policy": "both",
+      "anonymous_read": false,
+      "ptz": false,
+      "capabilities": ["http", "https", "events", "recording"],
+      "services": {"http": true, "https": true, "rtsp": false, "onvif": false, "events": true},
+      "banner_family": "RangeRecorder"
+    }
+  },
+  "devices": {
+    "CAM-01": "generic_ip_camera",
+    "CAM-02": "ptz_camera",
+    "CAM-03": "onvif_camera",
+    "CAM-04": "legacy_ip_camera",
+    "CAM-05": "misconfigured_camera",
+    "CAM-06": "ptz_camera",
+    "CAM-07": "generic_ip_camera",
+    "CAM-08": "secure_ip_camera",
+    "CAM-09": "misconfigured_camera",
+    "CAM-10": "legacy_ip_camera",
+    "CAM-11": "ptz_camera",
+    "CAM-12": "onvif_camera",
+    "NVR-01": "dvr_nvr"
+  }
+}

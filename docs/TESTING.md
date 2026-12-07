@@ -33,6 +33,10 @@ The test binds MediaMTX and publisher control to ephemeral loopback ports, publi
 
 With the same native MediaMTX and FFmpeg binaries, `backend/tests/test_nvr_integration.py` starts the real synthetic RTSP publishers, records two cameras concurrently, then enables and decodes all 12. It also verifies MP4 byte ranges/playback through the main API proxy, snapshots, scheduled and frame-difference motion recording, quota refusal and active-job cutoff, and restart recovery of the persistent recording index/files. Unit tests cover retention expiry deletion and interrupted partial cleanup. No Docker or host network configuration is involved.
 
+## Device Behavior Integration
+
+`backend/tests/test_device_network_integration.py` starts the dual HTTP/HTTPS device emulator on ephemeral loopback ports and uses independent HTTP and TLS clients. It covers all seven profiles, profile-specific transport, per-device Basic auth, synthetic banners, misconfigured read-only access, service/network/restart state, device health, persistent SSE events, and the DVR/NVR identity. Store/API tests cover credential hashing/rotation, configuration persistence/export/import, RTSP publisher lifecycle, and ONVIF service gating. The TLS certificate is locally generated and self-signed.
+
 ## Browser E2E
 
 Install the Playwright Chromium browser with `cd frontend && npx playwright install chromium`. Then run the test with a native MediaMTX binary; the setup starts RTSP publishers, FastAPI, and Vite on loopback-only ephemeral/local ports and tears them down afterward:
@@ -45,13 +49,14 @@ The browser test verifies that all 12 HLS `<video>` elements decode frames and t
 
 ## Latest Results
 
-- Backend: 32 passed with `MEDIAMTX_BIN` and `FFMPEG_BIN` set, including all 12 RTSP paths and NVR integration.
+- Backend: 47 passed with `MEDIAMTX_BIN` and `FFMPEG_BIN` set, including RTSP, NVR, device behavior, and ONVIF integrations.
 - RTSP: all 12 main paths decoded and authenticated; bad/anonymous/cross-camera/publisher auth failed as expected; compatibility alias, dimensions, changing camera-labeled frames, HLS proxy, offline and reconnection passed.
 - ONVIF: Device/Media/PTZ through independent Zeep, plus UDP Probe/Resolve parsed by the `WSDiscovery` package passed.
-- Frontend: 8 Vitest/jsdom tests passed.
+- Frontend: 12 Vitest/jsdom tests passed.
 - Browser: 2 Playwright/Chromium E2E tests passed; all 12 video elements decoded RTSP-derived HLS and per-camera stop/reconnect worked.
 - NVR: two simultaneous streams and all 12 were recorded and decoded; scheduled/motion capture, range playback, snapshots, retention, quota enforcement, and restart recovery passed.
+- Device behavior: independent HTTP/HTTPS profile clients and service/auth/lifecycle/events/configuration tests passed.
 - TypeScript/Vite build passed; npm audit reported zero vulnerabilities.
 - MediaMTX generated config validation, Compose YAML parse, shell syntax, and `git diff --check` passed.
 - Desired topology validation passed for all five `10.10.x.x` segments; it verifies configuration only and does not provision Linux networking.
-- Compose YAML is valid, but Docker Compose build/start, NVR named-volume permissions, Docker multicast, VLC, and native Linux network integration were not run because Docker/Linux tooling is unavailable here.
+- Compose YAML is valid, but Docker Compose build/start, NVR/device state volume and TLS-key permissions, Docker multicast, VLC, and native Linux network integration were not run because Docker/Linux tooling is unavailable here.

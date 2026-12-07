@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type Hls from 'hls.js'
 import { Activity, Aperture, Bell, CalendarDays, ChevronDown, CircleHelp, Command, Cpu, Database, Eye, HardDrive, LayoutDashboard, Map, Network, Play, Radio, Search, Settings, ShieldAlert, ShieldCheck, Video, Wifi, Zap } from 'lucide-react'
 
@@ -6,6 +7,8 @@ type Camera = {
   id: string; name: string; manufacturer: string; model: string; firmware: string
   ip_address: string; mac_address: string; vlan: number; location: string
   profile: string; status: string; recording: boolean; recording_state?: string; motion: boolean; stream_url: string
+  device_profile?: string; device_profile_label?: string; device_state?: string; device_services?: Record<string, boolean>
+  management_http_url?: string; management_https_url?: string
   rtsp_url: string | null; rtsp_username: string | null; rtsp_status: string; rtsp_requires_auth: boolean
   hls_url: string | null; stream_width: number | null; stream_height: number | null; stream_fps: number | null
   onvif_xaddr: string | null; onvif_status: string; stream_control_available: boolean
@@ -15,6 +18,17 @@ type RecordingPolicy = { mode: string; schedule_start: string; schedule_end: str
 type NvrCamera = { camera_id: string; state: string; policy: RecordingPolicy; active_recording_id: string | null }
 type NvrStatus = { service: string; recording_cameras: number; camera_count: number; cameras: NvrCamera[]; storage: { used_bytes: number; quota_bytes: number; quota_percent: number; filesystem_free_bytes: number; filesystem_total_bytes: number; health: string } }
 type Recording = { id: string; camera_id: string; started_at: string; ended_at: string | null; file_location: string; file_size_bytes: number; status: string; source: string; retention_until: string | null }
+type DeviceServices = { http: boolean; https: boolean; rtsp: boolean; onvif: boolean; events: boolean }
+type DeviceBehavior = { device_id: string; profile_id: string; profile_label: string; settings: Record<string, unknown>; services: DeviceServices; connected: boolean; status: string; credential_username: string; credential_configured: boolean; capabilities?: string[] }
+type DeviceEvent = { id: number; occurred_at: string; event_type: string }
+
+const deviceProfiles = [
+  ['generic_ip_camera', 'Generic IP Camera'], ['onvif_camera', 'ONVIF-compatible Camera'],
+  ['legacy_ip_camera', 'Legacy IP Camera'], ['secure_ip_camera', 'Secure IP Camera'],
+  ['ptz_camera', 'PTZ Camera'], ['misconfigured_camera', 'Misconfigured Camera'],
+]
+const serviceNames: (keyof DeviceServices)[] = ['http', 'https', 'rtsp', 'onvif', 'events']
+const exportableSettings = ['hostname', 'name', 'manufacturer', 'model', 'firmware', 'location', 'timezone', 'ntp_server', 'daylight_savings', 'ip_address', 'mac_address', 'vlan']
 
 const supportedViews = new Set(['Overview', 'Live cameras', 'Devices', 'NVR'])
 
@@ -47,6 +61,9 @@ function App() {
   const [recordingEnd, setRecordingEnd] = useState('')
   const [selectedRecording, setSelectedRecording] = useState<Recording | null>(null)
   const [snapshotCamera, setSnapshotCamera] = useState('')
+  const [deviceFileBusy, setDeviceFileBusy] = useState(false)
+  const [deviceFileMessage, setDeviceFileMessage] = useState('')
+  const [deviceFileError, setDeviceFileError] = useState('')
 
   useEffect(() => {
     let mounted = true
@@ -155,6 +172,61 @@ function App() {
     setSelected(current => current ? nextCameras.find((camera: Camera) => camera.id === current.id) ?? current : null)
   }
 
+  async function exportDevices() {
+    setDeviceFileBusy(true)
+    setDeviceFileMessage('')
+    setDeviceFileError('')
+    try {
+      const response = await fetch('/api/devices/export')
+      if (!response.ok) throw new Error('Device export failed')
+      const exportedDocument = await response.json()
+      if (!exportedDocument || !Array.isArray(exportedDocument.devices)) throw new Error('Export returned an invalid configuration')
+      const safeDocument = {
+        schema_version: exportedDocument.schema_version,
+        devices: exportedDocument.devices.map((device: Record<string, unknown>) => ({
+          device_id: device.device_id,
+          profile_id: device.profile_id,
+          settings: Object.fromEntries(Object.entries((device.settings ?? {}) as Record<string, unknown>).filter(([key]) => exportableSettings.includes(key))),
+          services: Object.fromEntries(Object.entries((device.services ?? {}) as Record<string, unknown>).filter(([key]) => serviceNames.includes(key as keyof DeviceServices))),
+          connected: device.connected,
+        })),
+      }
+      const url = URL.createObjectURL(new Blob([JSON.stringify(safeDocument, null, 2)], { type: 'application/json' }))
+      const link = document.createElement('a')
+      link.href = url
+      link.download = 'device-configuration.json'
+      link.click()
+      URL.revokeObjectURL(url)
+      setDeviceFileMessage('Device configuration downloaded.')
+    } catch (cause) {
+      setDeviceFileError(cause instanceof Error ? cause.message : 'Device export failed.')
+    } finally {
+      setDeviceFileBusy(false)
+    }
+  }
+
+  async function importDevices(file?: File) {
+    if (!file) return
+    setDeviceFileBusy(true)
+    setDeviceFileMessage('')
+    setDeviceFileError('')
+    try {
+      const document = JSON.parse(await file.text())
+      const response = await fetch('/api/devices/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(document) })
+      if (!response.ok) {
+        const result = await response.json().catch(() => ({}))
+        throw new Error(result.detail ?? 'Device import failed')
+      }
+      const cameraResponse = await fetch('/api/cameras')
+      if (cameraResponse.ok) setCameras(await cameraResponse.json())
+      setDeviceFileMessage('Device configuration imported.')
+    } catch (cause) {
+      setDeviceFileError(cause instanceof Error ? cause.message : 'Device import failed.')
+    } finally {
+      setDeviceFileBusy(false)
+    }
+  }
+
   async function saveNvrPolicy() {
     if (!policyDraft || !selectedNvrCamera) return
     setPolicySaving(true)
@@ -193,7 +265,8 @@ function App() {
         </section>}
 
         <section className="section-head"><div><div className="section-kicker">{view === 'Devices' ? 'DEVICE MANAGEMENT' : 'FACILITY MONITORING'}</div><h2>{view === 'Devices' ? 'Camera devices' : 'Live camera feeds'} <span className="feed-count">{visibleCameras.length.toString().padStart(2, '0')}</span></h2></div><div className="section-controls"><select className="filter-button" aria-label="Filter cameras" value={cameraFilter} onChange={event => setCameraFilter(event.target.value)}><option value="all">All cameras</option><option value="online">Online</option><option value="offline">Offline</option><option value="recording">Recording</option><option value="motion">Motion</option><option value="vlan-10">VLAN 10</option><option value="vlan-20">VLAN 20</option></select><button className={`view-button ${layout === 'grid' ? 'selected' : ''}`} aria-label="Grid view" aria-pressed={layout === 'grid'} onClick={() => setLayout('grid')}><div className="grid-symbol" /></button><button className={`view-button ${layout === 'list' ? 'selected' : ''}`} aria-label="List view" aria-pressed={layout === 'list'} onClick={() => setLayout('list')}><span className="list-symbol" /></button></div></section>
-        {visibleCameras.length ? <section className={`camera-grid ${layout === 'list' ? 'list-layout' : ''}`}>{visibleCameras.map((camera, index) => <button className="camera-card" key={camera.id} onClick={() => setSelected(camera)} aria-label={`Open ${camera.id} details`}>
+         {view === 'Devices' && <section className="device-transfer" aria-label="Device configuration transfer"><div><strong>Configuration backup</strong><small>Profiles, settings, services, and connection state only. Passwords are never included.</small></div><div className="device-transfer-actions"><button className="device-action" disabled={deviceFileBusy} onClick={exportDevices}>{deviceFileBusy ? 'Working…' : 'Export JSON'}</button><label className={`device-action ${deviceFileBusy ? 'disabled' : ''}`}>Import JSON<input aria-label="Import device configuration JSON" type="file" accept="application/json,.json" disabled={deviceFileBusy} onChange={event => { void importDevices(event.currentTarget.files?.[0]); event.currentTarget.value = '' }} /></label></div>{deviceFileMessage && <p className="transfer-message" role="status">{deviceFileMessage}</p>}{deviceFileError && <p className="transfer-error" role="alert">{deviceFileError}</p>}</section>}
+         {visibleCameras.length ? <section className={`camera-grid ${layout === 'list' ? 'list-layout' : ''}`}>{visibleCameras.map((camera, index) => <button className="camera-card" key={camera.id} onClick={() => setSelected(camera)} aria-label={`Open ${camera.id} details`}>
           <div className="camera-video"><CameraFeed camera={camera} eager={index < 6} /><div className="video-shade" /><div className="camera-code"><span className={`camera-live-dot ${camera.status !== 'online' ? 'inactive' : ''}`} />{camera.id}</div><div className="camera-time">{camera.ip_address}</div><div className="video-bottom"><span>{camera.rtsp_status === 'online' && camera.hls_url ? <><Radio size={12} /> RTSP LIVE</> : camera.rtsp_status === 'online' ? 'HLS UNAVAILABLE' : camera.status === 'online' ? 'SYNTHETIC' : 'OFFLINE'}</span><span>{camera.stream_width && camera.stream_height ? `${camera.stream_width}×${camera.stream_height} · ${camera.stream_fps} FPS` : '640×360 · 2 FPS'}</span></div><div className="expand-icon"><Eye size={15} /></div></div>
            <div className="camera-meta"><div className="camera-name"><strong>{camera.name}</strong><div className="camera-indicators"><span className={`rtsp-label ${camera.rtsp_status === 'online' ? 'rtsp-ready' : ''}`}>RTSP {camera.rtsp_status === 'not_configured' ? 'N/A' : camera.rtsp_status.toUpperCase()}</span><span className={`online-label ${camera.status !== 'online' ? 'offline-label' : ''}`}>{camera.status.toUpperCase()}</span></div></div><div className="camera-location"><Map size={12} />{camera.location}</div><div className="camera-foot"><span><Wifi size={12} /> VLAN {camera.vlan}</span><span className={camera.motion ? 'motion-on' : ''}><Activity size={12} />{camera.motion ? 'MOTION' : 'NO MOTION'}</span><span>{camera.recording_state === 'recording' ? <><span className="recording-dot" /> REC</> : camera.recording_state ? camera.recording_state.replace(/_/g, ' ').toUpperCase() : 'NVR N/A'}</span></div></div>
         </button>)}</section> : <div className="empty-state">No cameras match this search and filter.</div>}
@@ -203,7 +276,7 @@ function App() {
         <footer><span>© 2026 SENTINEL CYBER RANGE</span><span><span className={apiOnline ? 'live-tiny' : 'offline-dot'} /> {apiOnline ? 'INVENTORY API RESPONDING' : 'INVENTORY API UNAVAILABLE'}</span><span>BUILD 0.1.0 · PHASE 1</span></footer>
        </>}</div>
     </main>
-    {selected && <CameraDetails camera={selected} onClose={() => setSelected(null)} onStreamAction={setCameraStream} />}
+     {selected && <><CameraDetails key={`camera-${selected.id}`} camera={selected} onClose={() => setSelected(null)} onStreamAction={setCameraStream} /><DeviceBehaviorPanel key={`behavior-${selected.id}`} camera={selected} /></>}
   </div>
 }
 
@@ -306,7 +379,105 @@ function CameraDetails({ camera, onClose, onStreamAction }: { camera: Camera; on
     }
   }
 
-  return <div className="modal-backdrop" onClick={onClose}><div className="camera-modal" role="dialog" aria-modal="true" aria-labelledby="camera-dialog-title" onClick={event => event.stopPropagation()}><button className="modal-close" aria-label="Close camera details" onClick={onClose}>×</button><div className="modal-feed"><CameraFeed camera={camera} eager /></div><div className="modal-details"><div><span className="section-kicker">DEVICE DETAILS</span><h2 id="camera-dialog-title">{camera.name} <small>{camera.id}</small></h2><button className="stream-control" disabled={!canControlStream || working} onClick={handleStreamAction}>{working ? 'Updating stream…' : `${action === 'stop' ? 'Stop' : 'Start'} RTSP stream`}</button>{actionError && <p role="alert" className="stream-control-error">{actionError}</p>}</div><div className="detail-grid"><span>Address<strong>{camera.ip_address}</strong></span><span>Hardware address<strong>{camera.mac_address}</strong></span><span>Profile<strong>{camera.profile.toUpperCase()}</strong></span><span>Model / firmware<strong>{camera.model} · {camera.firmware}</strong></span><span>Location<strong>{camera.location}</strong></span><span>Segment<strong>VLAN {camera.vlan}</strong></span><span>RTSP status<strong>{camera.rtsp_status.toUpperCase()}</strong></span><span>RTSP endpoint<strong>{camera.rtsp_url ?? 'Not configured'}</strong></span><span>Stream access<strong>{camera.rtsp_requires_auth ? `${camera.rtsp_username} credentials required` : 'Anonymous vulnerable-profile stream'}</strong></span><span>ONVIF status<strong>{camera.onvif_status.toUpperCase()}</strong></span><span>ONVIF endpoint<strong>{camera.onvif_xaddr ?? 'Not configured'}</strong></span></div></div></div></div>
+  return <div className="modal-backdrop" onClick={onClose}><div className="camera-modal" role="dialog" aria-modal="true" aria-labelledby="camera-dialog-title" onClick={event => event.stopPropagation()}><button className="modal-close" aria-label="Close camera details" onClick={onClose}>×</button><div className="modal-feed"><CameraFeed camera={camera} eager /></div><div className="modal-details"><div><span className="section-kicker">DEVICE DETAILS</span><h2 id="camera-dialog-title">{camera.name} <small>{camera.id}</small></h2><button className="stream-control" disabled={!canControlStream || working} onClick={handleStreamAction}>{working ? 'Updating stream…' : `${action === 'stop' ? 'Stop' : 'Start'} RTSP stream`}</button>{actionError && <p role="alert" className="stream-control-error">{actionError}</p>}</div><div className="detail-grid"><span>Address<strong>{camera.ip_address}</strong></span><span>Hardware address<strong>{camera.mac_address}</strong></span><span>Stream profile<strong>{camera.profile.toUpperCase()}</strong></span><span>Device behavior<strong>{camera.device_profile_label ?? camera.device_profile ?? 'Not configured'}</strong></span><span>Device state<strong>{(camera.device_state ?? 'not_configured').replace(/_/g, ' ').toUpperCase()}</strong></span><span>Model / firmware<strong>{camera.model} · {camera.firmware}</strong></span><span>Location<strong>{camera.location}</strong></span><span>Segment<strong>VLAN {camera.vlan}</strong></span><span>Services<strong>{camera.device_services ? Object.entries(camera.device_services).filter(([, enabled]) => enabled).map(([service]) => service.toUpperCase()).join(' · ') : 'Not configured'}</strong></span><span>RTSP status<strong>{camera.rtsp_status.toUpperCase()}</strong></span><span>RTSP endpoint<strong>{camera.rtsp_url ?? 'Not configured'}</strong></span><span>Stream access<strong>{camera.rtsp_requires_auth ? `${camera.rtsp_username} credentials required` : 'Anonymous vulnerable-profile stream'}</strong></span><span>HTTP management<strong>{camera.management_http_url ? <a href={camera.management_http_url} target="_blank" rel="noreferrer">Open HTTP device endpoint</a> : 'Not configured'}</strong></span><span>HTTPS management<strong>{camera.management_https_url ? <a href={camera.management_https_url} target="_blank" rel="noreferrer">Open HTTPS device endpoint</a> : 'Not configured'}</strong></span><span>ONVIF status<strong>{camera.onvif_status.toUpperCase()}</strong></span><span>ONVIF endpoint<strong>{camera.onvif_xaddr ?? 'Not configured'}</strong></span></div></div></div></div>
+}
+
+function DeviceBehaviorPanel({ camera }: { camera: Camera }) {
+  const [container, setContainer] = useState<HTMLElement | null>(null)
+  const [device, setDevice] = useState<DeviceBehavior | null>(null)
+  const [events, setEvents] = useState<DeviceEvent[]>([])
+  const [hostname, setHostname] = useState('')
+  const [ntpServer, setNtpServer] = useState('')
+  const [username, setUsername] = useState('')
+  const [password, setPassword] = useState('')
+  const [restartDuration, setRestartDuration] = useState(2)
+  const [working, setWorking] = useState(false)
+  const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
+  const [loadError, setLoadError] = useState('')
+
+  useEffect(() => {
+    setContainer(document.querySelector<HTMLElement>('.camera-modal .modal-details'))
+    let mounted = true
+    const load = async () => {
+      try {
+        const [deviceResponse, eventsResponse] = await Promise.all([
+          fetch(`/api/devices/${encodeURIComponent(camera.id)}`),
+          fetch(`/api/devices/${encodeURIComponent(camera.id)}/events`),
+        ])
+        if (!deviceResponse.ok) throw new Error('Device behavior controls are unavailable.')
+        const nextDevice: DeviceBehavior = await deviceResponse.json()
+        const nextEvents = eventsResponse.ok ? await eventsResponse.json() : []
+        if (mounted) {
+          setDevice(nextDevice)
+          setHostname(String(nextDevice.settings.hostname ?? ''))
+          setNtpServer(String(nextDevice.settings.ntp_server ?? ''))
+          setEvents(Array.isArray(nextEvents) ? nextEvents : [])
+        }
+      } catch (cause) {
+        if (mounted) setLoadError(cause instanceof Error ? cause.message : 'Device behavior controls are unavailable.')
+      }
+    }
+    void load()
+    return () => { mounted = false }
+  }, [camera.id])
+
+  async function mutate(path: string, method: 'PUT' | 'POST', body: object | undefined, success: string) {
+    setWorking(true)
+    setMessage('')
+    setError('')
+    try {
+      const response = await fetch(`/api/devices/${encodeURIComponent(camera.id)}${path}`, {
+        method,
+        ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
+      })
+      const result = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(result.detail ?? 'Device update failed.')
+      const nextDevice = result as DeviceBehavior
+      setDevice(nextDevice)
+      setHostname(String(nextDevice.settings.hostname ?? ''))
+      setNtpServer(String(nextDevice.settings.ntp_server ?? ''))
+      if (path === '/credentials') setPassword('')
+      try {
+        const eventsResponse = await fetch(`/api/devices/${encodeURIComponent(camera.id)}/events`)
+        if (eventsResponse.ok) setEvents(await eventsResponse.json())
+      } catch {
+        // The mutation succeeded even if the follow-up event refresh is unavailable.
+      }
+      setMessage(success)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Device update failed.')
+    } finally {
+      setWorking(false)
+    }
+  }
+
+  if (!container) return null
+  return createPortal(<section className="behavior-panel" aria-label="Device behavior controls">
+    <div className="behavior-heading"><div><span className="section-kicker">PHASE 5 / DEVICE BEHAVIOR</span><h3>Behavior controls</h3></div><span className={`tag ${device?.connected ? 'healthy' : 'neutral'}`}>{device?.status?.toUpperCase() ?? 'LOADING'}</span></div>
+    {loadError && <p className="behavior-error" role="alert">{loadError}</p>}
+    {device && <>
+      <div className="behavior-grid">
+        <label className="field-label">DEVICE PROFILE<select aria-label="Device profile" value={device.profile_id} disabled={working} onChange={event => void mutate('/profile', 'PUT', { profile_id: event.target.value }, 'Device profile updated.')}>
+          {deviceProfiles.map(([id, label]) => <option value={id} key={id}>{label}</option>)}
+        </select></label>
+        <div className="behavior-credentials-state">Credential state<strong>{device.credential_configured ? `Configured · ${device.credential_username}` : 'Not configured'}</strong></div>
+        <label className="field-label">HOSTNAME<input aria-label="Device hostname" value={hostname} onChange={event => setHostname(event.target.value)} disabled={working} /></label>
+        <label className="field-label">NTP SERVER<input aria-label="NTP server" value={ntpServer} onChange={event => setNtpServer(event.target.value)} disabled={working} /></label>
+      </div>
+      <button className="device-action behavior-save" disabled={working || !hostname.trim() || !ntpServer.trim()} onClick={() => void mutate('/config', 'PUT', { hostname, ntp_server: ntpServer }, 'Device settings saved.')}>{working ? 'Saving…' : 'Save settings'}</button>
+      <div className="behavior-services"><span className="field-label">SERVICES</span><div className="service-toggles">{serviceNames.map(service => <label key={service}><input type="checkbox" aria-label={`${service.toUpperCase()} service`} checked={Boolean(device.services[service])} disabled={working || Boolean(device.capabilities && !device.capabilities.includes(service))} onChange={event => void mutate('/services', 'PUT', { services: { ...device.services, [service]: event.target.checked } }, 'Services updated.')} />{service.toUpperCase()}</label>)}</div></div>
+      <div className="behavior-grid credential-fields">
+        <label className="field-label">NEW USERNAME<input aria-label="New credential username" autoComplete="off" value={username} onChange={event => setUsername(event.target.value)} disabled={working} /></label>
+        <label className="field-label">NEW PASSWORD<input aria-label="New credential password" type="password" autoComplete="new-password" minLength={12} value={password} onChange={event => setPassword(event.target.value)} disabled={working} /></label>
+      </div>
+      <button className="device-action behavior-save" disabled={working || username.trim().length < 2 || password.length < 12} onClick={() => void mutate('/credentials', 'PUT', { username, password }, 'Device credentials rotated.')}>{working ? 'Updating…' : 'Rotate credentials'}</button>
+      <div className="lifecycle-controls"><label className="field-label">RESTART SECONDS<input aria-label="Restart duration seconds" type="number" min={1} max={15} value={restartDuration} onChange={event => setRestartDuration(Math.min(15, Math.max(1, Number(event.target.value))))} disabled={working} /></label><button className="device-action" disabled={working || !device.connected} onClick={() => void mutate('/restart', 'POST', { duration_seconds: restartDuration }, 'Device restart requested.')}>Restart</button><button className="device-action" disabled={working} onClick={() => void mutate(`/network/${device.connected ? 'disconnect' : 'connect'}`, 'POST', undefined, device.connected ? 'Device disconnected.' : 'Device connected.')}>{device.connected ? 'Disconnect' : 'Connect'}</button></div>
+      {message && <p className="behavior-message" role="status">{message}</p>}
+      {error && <p className="behavior-error" role="alert">{error}</p>}
+    </>}
+    <div className="behavior-events"><div className="field-label">RECENT EVENTS</div>{events.length ? <ul>{events.slice(-8).reverse().map(event => <li key={event.id}><strong>{event.event_type.replace(/_/g, ' ')}</strong><time>{new Date(event.occurred_at).toLocaleString()}</time></li>)}</ul> : <p>{device ? 'No device events yet.' : 'Loading device events…'}</p>}</div>
+  </section>, container)
 }
 
 function CameraFeed({ camera, eager = false }: { camera: Camera; eager?: boolean }) {

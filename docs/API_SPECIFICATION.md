@@ -20,8 +20,19 @@ Base URL in Compose: `http://localhost:8000`. The OpenAPI document is served at 
 | GET | `/api/nvr/recordings/{recording_id}/media` | MP4 media proxy with byte-range seeking |
 | GET | `/api/nvr/cameras/{device_id}/snapshot` | Capture and return a JPEG snapshot from the configured RTSP source |
 | PUT | `/api/nvr/cameras/{device_id}/policy` | Update fixed `off`, `continuous`, `scheduled`, or `motion` policy; requires trusted local dashboard Origin |
+| GET | `/api/devices` | List 12 cameras plus synthetic `NVR-01` behavior state/profile/services |
+| GET | `/api/devices/{device_id}` | Per-device profile, persistent configuration, service state, and HTTP/HTTPS URLs |
+| GET | `/api/devices/export` | Versioned JSON configuration export; credentials are excluded |
+| POST | `/api/devices/import` | Validated atomic configuration import; requires trusted local dashboard Origin |
+| PUT | `/api/devices/{device_id}/config` | Update allowlisted hostname/device metadata/timezone/NTP settings |
+| PUT | `/api/devices/{device_id}/credentials` | Rotate that device's management Basic-auth credentials; password is stored as salted PBKDF2 hash |
+| PUT | `/api/devices/{device_id}/profile` | Select one of seven synthetic profiles and reset profile-default service states |
+| PUT | `/api/devices/{device_id}/services` | Enable/disable profile-supported HTTP, HTTPS, RTSP, ONVIF, or event services |
+| POST | `/api/devices/{device_id}/restart` | Restart one device behavior identity and its configured RTSP publisher |
+| POST | `/api/devices/{device_id}/network/disconnect` / `/connect` | Persist virtual connectivity state and stop/restart the camera RTSP publisher |
+| GET | `/api/devices/{device_id}/events` | Read bounded persistent per-device lifecycle/configuration event log |
 
-Camera JSON includes `id`, `name`, `manufacturer`, `model`, `firmware`, `ip_address`, `mac_address`, `vlan`, `location`, `profile`, `status`, inventory recording/motion defaults, actual `recording_state` and `recording_policy` when NVR is reachable, `stream_url`, canonical `rtsp_url`, `rtsp_compat_url`, `rtsp_username`, `rtsp_requires_auth`, `rtsp_status`, typed `stream_configuration` and `stream_status` objects, same-origin `hls_url`, `onvif_xaddr`, and `onvif_status`. No password or HLS authorization header is returned. The inventory `recording` boolean is not evidence of an active job.
+Camera JSON includes `id`, `name`, `manufacturer`, `model`, `firmware`, `ip_address`, `mac_address`, `vlan`, `location`, RTSP security `profile`, synthetic `device_profile`/`device_profile_label`, `device_state`, `device_services`, management HTTP/HTTPS URLs, `status`, inventory recording/motion defaults, actual `recording_state` and `recording_policy` when NVR is reachable, `stream_url`, canonical `rtsp_url`, `rtsp_compat_url`, `rtsp_username`, `rtsp_requires_auth`, `rtsp_status`, typed `stream_configuration` and `stream_status` objects, same-origin `hls_url`, `onvif_xaddr`, and `onvif_status`. No password or HLS authorization header is returned. The inventory `recording` boolean is not evidence of an active job.
 
 `status`/`rtsp_status` values include `online`, `offline`, `unknown`, or `not_configured`. RTSP readiness comes from MediaMTX's Control API when `MEDIAMTX_API_URL` is configured; unknown is distinct from offline. In development without MediaMTX, DB status is used and MJPEG is explicitly synthetic.
 
@@ -36,6 +47,12 @@ Separate service base URL in Compose: `http://localhost:8081`. Per-camera endpoi
 
 SOAP uses WS-Security UsernameToken PasswordDigest or HTTP Basic with the per-camera viewer credential. UDP WS-Discovery listens on port 3702 and responds to Probe/Resolve with camera-specific endpoint UUIDs, scopes, and Device service XAddrs. WSDL retrieval and other ONVIF services are not implemented.
 
+## Synthetic Device Protocol Contract
+
+Compose publishes the device emulator on loopback at `http://localhost:8092/devices/{device_id}` and `https://localhost:8445/devices/{device_id}`. HTTPS uses a generated self-signed certificate. Device routes include `/health`, `/device/info`, `/device/config`, `/device/time`, `/services`, `/device/restart`, `/events`, and `/events/stream`. Normal reads/writes use per-device HTTP Basic credentials; the Misconfigured profile allows only read-only device info/services anonymously. Secure profiles are HTTPS-only; legacy profiles are HTTP-only. Management credential changes do not rotate the separate RTSP or ONVIF credentials.
+
+The device paths provide independent persisted behavior but still share a listener/IP. Network disconnect disables device endpoints and stops/restarts the RTSP publisher; it is not a Linux interface or VLAN operation. See [DEVICE_BEHAVIOR.md](DEVICE_BEHAVIOR.md) for the profile matrix and boundaries.
+
 ## Not Implemented
 
-Arbitrary RTSP target URLs, shell/command parameters, WebSockets, user/role/auth endpoints, and lab/vulnerability CRUD do not exist. Stream start/stop and NVR policy writes use fixed allowlisted actions and require a trusted local dashboard `Origin`. The API and recorder authenticate to their internal control listeners with HMAC-derived tokens. The API has no user authentication, so any local host process can use the loopback API. Do not infer support from disabled navigation or metadata fields.
+Arbitrary RTSP target URLs, shell/command parameters, user/role/auth endpoints, and lab/vulnerability CRUD do not exist. Stream start/stop, NVR policy, and device administration writes use fixed allowlisted fields/actions and require a trusted local dashboard `Origin`. The API and recorder authenticate to their internal control listeners with HMAC-derived tokens. The API has no user authentication, so any local host process can use the loopback API. Do not infer independent IP/VLAN behavior from device paths; that requires the Phase 3 network plane.

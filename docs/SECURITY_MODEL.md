@@ -11,11 +11,12 @@
 
 | Boundary | Current control | Remaining gap |
 |---|---|---|
-| Host -> published application ports | Compose binds web/API/RTSP/HLS/ONVIF to loopback | Docker runtime unverified; local API has no user authentication |
+| Host -> published application ports | Compose binds web/API/RTSP/HLS/ONVIF/device HTTP/HTTPS to loopback | Docker runtime unverified; local API has no user authentication |
 | Browser -> HLS/media | HLS path is proxied through API; API derives viewer auth server-side | API is unauthenticated; loopback-only binding is mandatory |
 | Publisher -> MediaMTX | Unique per-camera publisher credentials and path ACLs | RTSP is not encrypted; local bridge/host exposure is limited by compatibility deployment only |
 | API -> publisher lifecycle control | HMAC-derived bearer token, internal Compose listener, per-camera start/stop allowlist, trusted dashboard-Origin check | Main API has no user auth; any local host process can use the loopback API |
 | Viewer -> RTSP/ONVIF | Unique per-camera viewer identities; WS-Security digest or Basic accepted by ONVIF | Basic/RTSP/ONVIF use HTTP/TCP without TLS; intended only for isolated training use |
+| Device management -> synthetic endpoints | Per-device Basic credentials are PBKDF2-hashed; HTTPS uses a generated self-signed local certificate; anonymous access is read-only for the explicit misconfigured profile | HTTP/HTTPS device paths share emulator listeners/IP; management credential rotation does not rotate RTSP/ONVIF credentials |
 | Vulnerable profile -> lab | Anonymous reads disabled by default; explicit `ENABLE_VULNERABLE_RTSP=true` required | No lab engine yet; environment flag is operator-wide, not per-lab authorization |
 | Control API -> Linux networking | Main FastAPI has no Docker socket, no `CAP_NET_ADMIN`, and no arbitrary command API | Network controller is not implemented |
 | Lab -> host/Internet | No host network configuration is changed by current software | No actual egress/host firewall isolation exists in compatibility mode |
@@ -24,16 +25,18 @@
 
 - Installer creates a random 64-hex-character `RTSP_CREDENTIAL_MASTER` in ignored `.env` with mode 0600.
 - Camera publisher, viewer, and MediaMTX control credentials are HMAC-derived per camera/purpose; they are not stored in SQLite or committed config.
+- Device-management passwords are HMAC-derived per device initially and stored as salted PBKDF2 hashes after seed/rotation. Configuration export excludes all credentials. `scripts/show-device-credentials.py` reveals only the initial derived value and cannot recover a rotated password.
 - `scripts/show-camera-credentials.py CAM-xx` prints viewer credentials to the local terminal. Treat terminal history/log capture as sensitive.
 - The API uses HLS Basic credentials internally and proxies manifests/segments. No API response includes the HLS Authorization header.
 - Vulnerable anonymous RTSP is disabled by default and only activated by explicit operator opt-in. Do not use that mode outside a private isolated lab.
 - ONVIF discovery is unauthenticated by protocol design; ONVIF SOAP device operations require camera credentials.
+- Device profile identities and firmware/banner strings are synthetic. The misconfigured profile exposes only read-only inventory information anonymously; configuration/time/restart/event writes still require Basic credentials.
 
 ## Deployment Boundaries
 
 ### Compatibility Mode
 
-Loopback bindings reduce accidental LAN exposure but are not user authentication, egress filtering, VLAN isolation, or a sandbox. Do not bind these services to `0.0.0.0` or publish them through a reverse proxy. The configured camera IP/MAC/VLAN values are metadata only.
+Loopback bindings reduce accidental LAN exposure but are not user authentication, egress filtering, VLAN isolation, or a sandbox. Do not bind these services to `0.0.0.0` or publish them through a reverse proxy. Device service URLs are per-device paths on shared listeners, not independent IP interfaces. The configured camera IP/MAC/VLAN values are metadata only.
 
 ### Full Linux Range (Future)
 

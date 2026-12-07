@@ -16,6 +16,7 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import PlainTextResponse
 
 from .camera_config import camera_password, camera_username, load_cameras
+from .device_store import DeviceBehaviorStore
 from .streaming import rtsp_statuses
 
 SOAP = "http://www.w3.org/2003/05/soap-envelope"
@@ -34,6 +35,7 @@ _ptz_state = {}
 _DISCOVERY_STATE = {"ready": False}
 _nonce_lock = threading.Lock()
 _used_nonces = {}
+device_store = DeviceBehaviorStore()
 
 
 class SafeET:
@@ -71,9 +73,13 @@ def stream_uri(camera):
 def camera_online_map():
     cameras = load_cameras()
     statuses = rtsp_statuses(camera["device_id"] for camera in cameras)
-    if all(status == "not_configured" for status in statuses.values()):
-        return {camera["device_id"]: True for camera in cameras}
-    return {camera_id: status == "online" for camera_id, status in statuses.items()}
+    available = {}
+    for camera in cameras:
+        state = device_store.get(camera["device_id"])
+        rtsp_state = statuses[camera["device_id"]]
+        media_available = rtsp_state in {"online", "not_configured"} or bool(state and not state["services"].get("rtsp", False))
+        available[camera["device_id"]] = bool(state and state["connected"] and state["services"].get("onvif", False) and media_available)
+    return available
 
 
 def _find(element, namespace, name):
@@ -132,7 +138,7 @@ def _response(operation, namespace, build_body):
     return SafeET.tostring(envelope, encoding="utf-8", xml_declaration=True)
 
 
-def _device_response(camera, operation):
+def _device_response(camera, operation, behavior):
     def build(node):
         if operation == "GetDeviceInformation":
             values = {
@@ -146,7 +152,9 @@ def _device_response(camera, operation):
                 SafeET.SubElement(node, qname(DEVICE, name)).text = value
         elif operation == "GetCapabilities":
             capabilities = SafeET.SubElement(node, qname(DEVICE, "Capabilities"))
-            sections = ["Analytics", "Device", "Events", "Imaging", "Media"]
+            sections = ["Device"]
+            if behavior["services"].get("rtsp"):
+                sections.append("Media")
             if camera.get("ptz"):
                 sections.append("PTZ")
             for section in sections:
@@ -160,7 +168,9 @@ def _device_response(camera, operation):
                     SafeET.SubElement(caps, qname(SCHEMA, "RTP_TCP")).text = "true"
                     SafeET.SubElement(caps, qname(SCHEMA, "RTP_RTSP_TCP")).text = "true"
         elif operation == "GetServices":
-            services = ((DEVICE, "device"), (MEDIA, "media"))
+            services = ((DEVICE, "device"),)
+            if behavior["services"].get("rtsp"):
+                services += ((MEDIA, "media"),)
             if camera.get("ptz"):
                 services += ((PTZ, "ptz"),)
             for namespace, service in services:
@@ -173,7 +183,7 @@ def _device_response(camera, operation):
         elif operation == "GetSystemDateAndTime":
             import datetime
 
-            now = datetime.datetime.now(datetime.timezone.utc)
+            now = datetime.datetime.fromisoformat(behavior["device_time"].replace("Z", "+00:00"))
             system = SafeET.SubElement(node, qname(DEVICE, "SystemDateAndTime"))
             SafeET.SubElement(system, qname(DEVICE, "DateTimeType")).text = "NTP"
             SafeET.SubElement(system, qname(DEVICE, "DaylightSavings")).text = "false"
@@ -199,7 +209,7 @@ def _device_response(camera, operation):
                 SafeET.SubElement(scope, qname(SCHEMA, "ScopeItem")).text = value
         elif operation == "GetHostname":
             hostname = SafeET.SubElement(node, qname(DEVICE, "HostnameInformation"))
-            SafeET.SubElement(hostname, qname(DEVICE, "Name")).text = camera["device_id"].lower()
+            SafeET.SubElement(hostname, qname(DEVICE, "Name")).text = camera.get("hostname", camera["device_id"].lower())
 
     return _response(operation, DEVICE, build)
 
@@ -323,8 +333,16 @@ async def handle_soap(camera_id: str, service: str, request: Request):
     camera = next((entry for entry in load_cameras() if entry["device_id"].lower() == camera_id.lower()), None)
     if camera is None:
         raise HTTPException(status_code=404, detail="Camera not found")
+    behavior = device_store.get(camera["device_id"])
+    if not behavior or behavior["status"] != "online" or not behavior["services"].get("onvif", False):
+        raise HTTPException(status_code=503, detail="ONVIF service is disabled or device is unavailable")
     if not camera_online_map().get(camera["device_id"], False):
         raise HTTPException(status_code=503, detail="Camera is offline")
+    camera = dict(camera)
+    camera.update({key: behavior["settings"][key] for key in ("hostname", "name", "manufacturer", "model", "firmware", "location")})
+    camera["ptz"] = device_store.profile_definition(behavior["profile_id"])["ptz"]
+    if service == "media" and not behavior["services"].get("rtsp", False):
+        raise HTTPException(status_code=503, detail="Media service is disabled")
     body = await request.body()
     if len(body) > 1_000_000:
         raise HTTPException(status_code=413, detail="SOAP request too large")
@@ -340,7 +358,7 @@ async def handle_soap(camera_id: str, service: str, request: Request):
     operation_element = list(soap_body)[0]
     operation = local_name(operation_element.tag)
     if service == "device" and operation in {"GetDeviceInformation", "GetCapabilities", "GetServices", "GetSystemDateAndTime", "GetScopes", "GetHostname"}:
-        payload = _device_response(camera, operation)
+        payload = _device_response(camera, operation, behavior)
     elif service == "media" and operation in {"GetProfiles", "GetStreamUri", "GetVideoSources"}:
         payload = _media_response(camera, operation, root)
     elif service == "ptz" and operation in {"GetNodes", "GetConfigurations", "GetStatus", "ContinuousMove", "Stop", "AbsoluteMove"}:

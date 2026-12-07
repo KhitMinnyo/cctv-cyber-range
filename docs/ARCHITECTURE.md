@@ -2,7 +2,7 @@
 
 ## Mission and Scope Boundary
 
-The target is an authorized, isolated CCTV protocol and network training range. Architecture must distinguish runnable implementations from planned boundaries. The current checkout implements the control plane, manifest-driven RTSP/HLS streams, an ONVIF compatibility subset, and a separate persistent NVR service. It does **not** yet create independent camera IP interfaces, a lab VLAN topology, or training labs.
+The target is an authorized, isolated CCTV protocol and network training range. Architecture must distinguish runnable implementations from planned boundaries. The current checkout implements the control plane, manifest-driven RTSP/HLS streams, an ONVIF compatibility subset, a persistent NVR, and seven synthetic device behavior profiles with HTTP/HTTPS endpoints. Device identities still share emulator listeners; the checkout does **not** yet create per-camera IP interfaces, a lab VLAN topology, or training labs.
 
 ## Plane Diagram
 
@@ -16,7 +16,8 @@ Nginx frontend ---> FastAPI API ---> MediaMTX <--- per-camera FFmpeg publishers
                        +--> SQLite
                        +--> MediaMTX Control API (status)
                        +--> internal NVR API --> FFmpeg RTSP readers --> nvr-data volume
-                                                 +--> NVR SQLite recording index
+                                                  +--> NVR SQLite recording index
+                       +--> device behavior SQLite --> HTTP/HTTPS device emulator
 
 ONVIF client -- UDP WS-Discovery --> ONVIF service
      |                               |-- Device SOAP
@@ -32,7 +33,7 @@ Kali -- VLAN 30 -- router/firewall -- VLAN 10/20 -- camera/NVR namespaces
 | Plane | Current implementation | Boundary / future responsibility |
 |---|---|---|
 | Control | React/Vite/Nginx, FastAPI, SQLite/Alembic | Dashboard/API reports actual service status; future auth, audit, WebSocket, lab orchestration |
-| Device | `config/cameras.json` inventory/config | Current camera entries are configuration, not separate daemons or IP interfaces; future HTTP/HTTPS device endpoints and service identity |
+| Device | `config/device_profiles.json`, persistent device behavior SQLite, HTTP/HTTPS emulator | Per-device settings, synthetic profiles/banners/auth/service lifecycle, event stream; URL paths share one listener/IP and are not separate L2 devices |
 | Media | MediaMTX, one FFmpeg publisher per camera, HLS proxy | Real generated RTSP/RTP and HLS; no camera footage or per-camera L2 endpoint |
 | ONVIF | Separate FastAPI/UDP service | SOAP Device/Media subset, WS-Discovery Probe/Resolve, selected PTZ simulations; no full WSDL/event/imaging/configuration support |
 | Network | Metadata-only addresses/VLANs in compatibility mode | Future dedicated Linux controller for namespaces/veth/bridges/VLAN/DHCP/DNS/routes/nftables |
@@ -46,6 +47,7 @@ Kali -- VLAN 30 -- router/firewall -- VLAN 10/20 -- camera/NVR namespaces
 - `mediamtx`: RTSP TCP, HLS, and authenticated Control API. Only RTSP/HLS ports are published to host loopback; Control API is Compose-internal.
 - `stream-publisher`: supervises FFmpeg processes and can omit camera IDs configured in `CAMERA_OFFLINE_IDS`.
 - `nvr`: isolated FFmpeg capture workers, motion decoders, persistent recording index/media, retention and quota monitor; only the API's HMAC-authenticated internal requests are accepted and no host port is published.
+- `device-emulator`: independent per-device HTTP and HTTPS management routes, self-signed local TLS, profile-based Basic auth, persistent configuration/events, and synthetic lifecycle state. Host listener ports bind to loopback.
 - `api`: database/inventory, health/status aggregation, HLS proxy, compatibility MJPEG endpoint; runs Alembic before seeding.
 - `onvif`: independent SOAP and UDP discovery service; checks MediaMTX readiness before advertising/responding for cameras.
 - `frontend`: static React app. HLS uses same-origin API proxy paths, keeping viewer credentials out of the browser/API response.
@@ -57,6 +59,7 @@ All compatibility-mode Compose services are on Compose's default network. This i
 - `config/cameras.json` is canonical for seeded static camera properties, per-camera stream path/source/resolution/FPS, security profile, and PTZ capability.
 - `config/camera_manifest.py` validates uniqueness/ranges and HMAC-derives separate publisher/viewer passwords from `RTSP_CREDENTIAL_MASTER`; the master is generated into ignored mode-600 `.env` by the installer.
 - `recording_policies` and `recordings` are stored in the NVR's own persistent SQLite database. Only configured camera IDs/paths are ingestible; FFmpeg credentials are derived and are not stored in the recording index.
+- `device-behavior.sqlite3` stores per-device profile/settings/service flags, connectivity/restart/time state, salted PBKDF2 management credential hashes, and a bounded event journal. Configuration export omits credential hashes/passwords.
 - SQLite `devices` preserves existing rows and runtime fields. Startup migration adopts the previous unversioned table without dropping data. Existing rows are not bulk-overwritten with new manifest fields; `recording`/`motion` are inventory defaults, while `recording_state` and active policy come from the NVR service.
 - ONVIF PTZ simulation is process-local and resets when the ONVIF service restarts.
 - HLS URLs are same-origin API URLs. The API uses its private environment master to proxy authenticated MediaMTX playlist/segment requests and rewrites child URIs.
@@ -65,6 +68,7 @@ All compatibility-mode Compose services are on Compose's default network. This i
 
 - API process health, RTSP Control API reachability, aggregate RTSP path state, per-camera RTSP readiness, and ONVIF discovery listener readiness are separate values.
 - `online`/`offline` for a camera in configured range mode reflects MediaMTX path readiness. `unknown` means status could not be read. In development without MediaMTX, RTSP is `not_configured` and synthetic MJPEG is only a compatibility fallback.
+- Device service `online`, `disconnected`, and `restarting` state is per-device persistent behavior state. Disconnect also stops that camera's RTSP publisher; it does not remove a Linux interface.
 - `active_labs` and `security_findings` are `null`, not fake zeroes, until those systems exist.
 
 ## Data Flow and Exposed Listeners
@@ -76,6 +80,8 @@ All compatibility-mode Compose services are on Compose's default network. This i
 | RTSP TCP 8554 | `127.0.0.1` | Local RTSP clients |
 | HLS HTTP 8888 | `127.0.0.1` | Diagnostics; dashboard uses API proxy |
 | ONVIF SOAP HTTP 8081 | `127.0.0.1` | Local ONVIF client |
+| Device HTTP 8092 | `127.0.0.1` | Synthetic per-device HTTP management paths |
+| Device HTTPS 8445 | `127.0.0.1` | Synthetic per-device HTTPS paths; generated self-signed cert |
 | WS-Discovery UDP 3702 | `127.0.0.1` port publication | Local discovery clients; Docker multicast is unverified |
 
 ## Target Full-Range Boundary

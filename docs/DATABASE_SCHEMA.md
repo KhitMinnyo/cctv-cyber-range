@@ -4,4 +4,6 @@ The control plane persists `devices` in SQLite using SQLAlchemy and an initial A
 
 The separate NVR service owns `/recordings/index.sqlite3` on the persistent `nvr-data` volume. `recording_policies` persists per-camera mode, schedule/timezone, motion threshold/clip length, and retention days. `recordings` indexes each actual MP4 session by camera ID, start/end, relative file location, byte size, status, source, and retention deadline. The service's startup recovery reconciles finalized files and marks abandoned sessions interrupted. This SQLite schema is owned and initialized by the recorder process, not mixed into the control-plane `devices` database.
 
-Users/roles, interfaces, segments, services, vulnerabilities, labs/sessions/submissions, event/audit logs, and full user authentication remain unimplemented.
+The device emulator shares `/app/data/device-behavior.sqlite3` from `range-data` across the API, ONVIF, and HTTP/HTTPS services. `device_behavior` persists each camera/NVR profile, settings JSON, service flags, connected/restart/time state, and salted PBKDF2 management credential material. `device_events` stores a bounded per-device event journal. Credential hashes are not exported; device configuration export includes profile/settings/service/lifecycle state only.
+
+Users/roles, network interfaces/segments, vulnerabilities, labs/sessions/submissions, audit logs, and full user authentication remain unimplemented.

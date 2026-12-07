@@ -71,3 +71,12 @@ def stream_control_password(master: Optional[str] = None) -> str:
 def nvr_control_password(master: Optional[str] = None) -> str:
     master = master or os.getenv("RTSP_CREDENTIAL_MASTER", "")
     return derive_password(master, "nvr-control", "api")
+
+
+def device_management_username(device_id: str) -> str:
+    return f"admin-{device_id.lower()}"
+
+
+def device_management_password(device_id: str, master: Optional[str] = None) -> str:
+    master = master or os.getenv("RTSP_CREDENTIAL_MASTER", "")
+    return derive_password(master, device_id, "device-management")

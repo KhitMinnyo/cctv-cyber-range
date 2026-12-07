@@ -103,6 +103,49 @@ def test_onvif_device_returns_unavailable_when_rtsp_camera_is_offline(monkeypatc
     assert response.status_code == 503
 
 
+def test_per_device_onvif_service_can_be_disabled_without_affecting_peer(monkeypatch):
+    monkeypatch.setenv("RTSP_CREDENTIAL_MASTER", MASTER)
+    device_store = onvif_service.device_store
+    device_store.set_services("CAM-01", {"onvif": False})
+    try:
+        with TestClient(app) as client:
+            disabled = post_soap(client, "CAM-01", "device", "GetDeviceInformation")
+            peer = post_soap(client, "CAM-02", "device", "GetDeviceInformation")
+        assert disabled.status_code == 503
+        assert peer.status_code == 200
+    finally:
+        device_store.set_services("CAM-01", {"onvif": True})
+
+
+def test_disabling_rtsp_does_not_disable_independent_onvif_service(monkeypatch):
+    monkeypatch.setenv("RTSP_CREDENTIAL_MASTER", MASTER)
+    device_store = onvif_service.device_store
+    device_store.set_services("CAM-01", {"rtsp": False})
+    try:
+        with TestClient(app) as client:
+            response = post_soap(client, "CAM-01", "device", "GetDeviceInformation")
+            media = post_soap(client, "CAM-01", "media", "GetProfiles")
+        assert response.status_code == 200
+        assert media.status_code == 503
+    finally:
+        device_store.set_services("CAM-01", {"rtsp": True})
+
+
+def test_onvif_hostname_reflects_persistent_device_configuration(monkeypatch):
+    monkeypatch.setenv("RTSP_CREDENTIAL_MASTER", MASTER)
+    device_store = onvif_service.device_store
+    original = device_store.get("CAM-01")["settings"]["hostname"]
+    device_store.update_settings("CAM-01", {"hostname": "north-gate"})
+    try:
+        with TestClient(app) as client:
+            response = post_soap(client, "CAM-01", "device", "GetHostname")
+        assert response.status_code == 200
+        root = ET.fromstring(response.content)
+        assert root.find(f".//{{{DEVICE}}}Name").text == "north-gate"
+    finally:
+        device_store.update_settings("CAM-01", {"hostname": original})
+
+
 def test_ws_discovery_probe_returns_all_camera_xaddrs(monkeypatch):
     port = available_udp_port()
     monkeypatch.setenv("ONVIF_DISCOVERY_ENABLED", "true")
@@ -159,10 +202,12 @@ def test_ws_discovery_probe_returns_all_camera_xaddrs(monkeypatch):
 
 
 def test_independent_onvif_zeep_client_reads_device_media_and_ptz():
+    assert onvif_service.device_store.get("CAM-02")["services"]["rtsp"] is True
     port = available_tcp_port()
     env = os.environ.copy()
     env.update({
         "PYTHONPATH": "backend",
+        "DEVICE_STATE_PATH": str(onvif_service.device_store.path),
         "RTSP_CREDENTIAL_MASTER": MASTER,
         "RTSP_PUBLIC_BASE_URL": "rtsp://127.0.0.1:8554",
         "ONVIF_PUBLIC_BASE_URL": f"http://127.0.0.1:{port}",
@@ -197,6 +242,7 @@ def test_independent_onvif_zeep_client_reads_device_media_and_ptz():
         info = device.GetDeviceInformation()
         assert info.Manufacturer == camera["manufacturer"]
         capabilities = device.GetCapabilities({"Category": "All"})
+        assert capabilities.Media is not None, f"device={onvif_service.device_store.get('CAM-02')} capabilities={capabilities}"
         assert capabilities.Media.XAddr.endswith("/CAM-02/onvif/media_service")
 
         media = create_service("media", capabilities.Media.XAddr)

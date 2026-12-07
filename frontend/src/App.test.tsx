@@ -32,6 +32,12 @@ const cameras = Array.from({ length: 12 }, (_, index) => {
     profile: [3, 8, 11].includes(number) ? 'secure' : 'vulnerable',
     status: number === 12 ? 'offline' : 'online',
     recording: ![4, 10].includes(number),
+    device_profile: number === 2 ? 'ptz_camera' : number === 8 ? 'secure_ip_camera' : 'generic_ip_camera',
+    device_profile_label: number === 2 ? 'PTZ Camera' : number === 8 ? 'Secure IP Camera' : 'Generic IP Camera',
+    device_state: 'online',
+    device_services: { http: true, https: true, rtsp: true, onvif: true, events: true },
+    management_http_url: `http://localhost:8092/devices/CAM-${String(number).padStart(2, '0')}`,
+    management_https_url: `https://localhost:8445/devices/CAM-${String(number).padStart(2, '0')}`,
     recording_state: number === 1 ? 'recording' : number === 2 ? 'motion_armed' : 'off',
     motion: [2, 6, 9].includes(number),
     stream_url: `/api/cameras/CAM-${String(number).padStart(2, '0')}/mjpeg`,
@@ -93,6 +99,16 @@ const recordings = [{
   file_location: 'CAM-01/rec-001.mp4', file_size_bytes: 104857600, status: 'completed', source: 'continuous', retention_until: '2026-06-15T10:00:00Z',
 }]
 
+const deviceBehavior = {
+  device_id: 'CAM-01', profile_id: 'generic_ip_camera', profile_label: 'Generic IP Camera',
+  settings: { hostname: 'cam-01', ntp_server: 'pool.ntp.org' },
+  services: { http: true, https: true, rtsp: true, onvif: true, events: true },
+  connected: true, status: 'online', credential_username: 'operator', credential_configured: true,
+  capabilities: ['http', 'https', 'rtsp', 'onvif', 'events'],
+}
+const deviceEvents = [{ id: 1, occurred_at: '2026-06-01T10:00:00Z', event_type: 'configuration_changed' }]
+const deviceExport = { schema_version: 1, devices: [{ device_id: 'CAM-01', profile_id: 'generic_ip_camera', settings: { hostname: 'cam-01', password: 'must-not-export' }, services: deviceBehavior.services, connected: true, credential_password: 'must-not-export' }] }
+
 beforeEach(() => {
   hlsMock.player = null
   hlsMock.config = null
@@ -101,6 +117,13 @@ beforeEach(() => {
     if (url === '/api/nvr/status') return { ok: true, json: async () => nvrStatus }
     if (url.startsWith('/api/nvr/recordings?')) return { ok: true, json: async () => recordings }
     if (url.includes('/policy') && options?.method === 'PUT') return { ok: true, json: async () => policy }
+    if (url === '/api/devices/export') return { ok: true, json: async () => deviceExport }
+    if (url === '/api/devices/import' && options?.method === 'POST') return { ok: true, json: async () => ({ schema_version: 1, devices: [] }) }
+    if (url.startsWith('/api/devices/')) {
+      if (url.endsWith('/events')) return { ok: true, json: async () => deviceEvents }
+      if (options?.method === 'PUT' || options?.method === 'POST') return { ok: true, json: async () => deviceBehavior }
+      return { ok: true, json: async () => deviceBehavior }
+    }
     if (options?.method === 'POST') {
       const deviceId = String(url).split('/')[3]
       const camera = cameras.find(candidate => candidate.id === deviceId)
@@ -167,6 +190,14 @@ describe('camera inventory controls', () => {
     await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/cameras/CAM-12/stream/start', { method: 'POST' }))
   })
 
+  it('shows the synthetic device behavior profile and independent management endpoints', async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Open CAM-02 details' }))
+    expect(screen.getByText('PTZ Camera')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open HTTP device endpoint' })).toHaveAttribute('href', 'http://localhost:8092/devices/CAM-02')
+    expect(screen.getByRole('link', { name: 'Open HTTPS device endpoint' })).toHaveAttribute('href', 'https://localhost:8445/devices/CAM-02')
+  })
+
   it('uses the RTSP-derived HLS stream and per-camera authorization when available', async () => {
     hlsEnabled = true
     cameras.forEach(camera => {
@@ -216,5 +247,79 @@ describe('camera inventory controls', () => {
     await waitFor(() => expect(document.querySelector('video[aria-label="Recording rec-001"]')).toHaveAttribute('src', '/api/nvr/recordings/rec-001/media'))
     fireEvent.click(screen.getAllByRole('button', { name: /Capture snapshot/ })[0])
     expect(screen.getByRole('img', { name: 'CAM-01 latest camera snapshot' })).toHaveAttribute('src', '/api/nvr/cameras/CAM-01/snapshot')
+  })
+
+  it('loads device behavior and saves profile, service, and settings changes', async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Open CAM-01 details' }))
+    expect(await screen.findByRole('heading', { name: 'Behavior controls' })).toBeInTheDocument()
+    fireEvent.change(screen.getByRole('combobox', { name: 'Device profile' }), { target: { value: 'secure_ip_camera' } })
+    await screen.findByText('Device profile updated.')
+    expect(fetch).toHaveBeenCalledWith('/api/devices/CAM-01/profile', expect.objectContaining({ method: 'PUT', body: JSON.stringify({ profile_id: 'secure_ip_camera' }) }))
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'HTTP service' }))
+    await screen.findByText('Services updated.')
+    expect(fetch).toHaveBeenCalledWith('/api/devices/CAM-01/services', expect.objectContaining({ method: 'PUT', body: expect.stringContaining('"http":false') }))
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Device hostname' }), { target: { value: 'north-entry' } })
+    fireEvent.change(screen.getByRole('textbox', { name: 'NTP server' }), { target: { value: 'time.example.test' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }))
+    await screen.findByText('Device settings saved.')
+    expect(fetch).toHaveBeenCalledWith('/api/devices/CAM-01/config', expect.objectContaining({ method: 'PUT', body: JSON.stringify({ hostname: 'north-entry', ntp_server: 'time.example.test' }) }))
+  })
+
+  it('rotates credentials without displaying the password and performs lifecycle actions', async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Open CAM-01 details' }))
+    fireEvent.change(await screen.findByRole('textbox', { name: 'New credential username' }), { target: { value: 'new-operator' } })
+    fireEvent.change(screen.getByLabelText('New credential password'), { target: { value: 'a-long-private-password' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Rotate credentials' }))
+    await screen.findByText('Device credentials rotated.')
+    expect(fetch).toHaveBeenCalledWith('/api/devices/CAM-01/credentials', expect.objectContaining({ method: 'PUT', body: JSON.stringify({ username: 'new-operator', password: 'a-long-private-password' }) }))
+    expect(screen.getByLabelText('New credential password')).toHaveValue('')
+    expect(screen.queryByText('a-long-private-password')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Restart' }))
+    await screen.findByText('Device restart requested.')
+    expect(fetch).toHaveBeenCalledWith('/api/devices/CAM-01/restart', expect.objectContaining({ method: 'POST', body: JSON.stringify({ duration_seconds: 2 }) }))
+    fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }))
+    await screen.findByText('Device disconnected.')
+    expect(fetch).toHaveBeenCalledWith('/api/devices/CAM-01/network/disconnect', expect.objectContaining({ method: 'POST' }))
+  })
+
+  it('imports JSON and downloads a credential-free device configuration', async () => {
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Devices' }))
+    const input = await screen.findByLabelText('Import device configuration JSON')
+    const importedDocument = { schema_version: 1, devices: [] }
+    fireEvent.change(input, { target: { files: [new File([JSON.stringify(importedDocument)], 'devices.json', { type: 'application/json' })] } })
+    await screen.findByText('Device configuration imported.')
+    expect(fetch).toHaveBeenCalledWith('/api/devices/import', expect.objectContaining({ method: 'POST', body: JSON.stringify(importedDocument) }))
+
+    const originalCreate = URL.createObjectURL
+    const originalRevoke = URL.revokeObjectURL
+    let exportedBlob: Blob | undefined
+    const createObjectURL = vi.fn((blob: Blob) => { exportedBlob = blob; return 'blob:device-export' })
+    const revokeObjectURL = vi.fn()
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: createObjectURL })
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: revokeObjectURL })
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Export JSON' }))
+      await screen.findByText('Device configuration downloaded.')
+      expect(fetch).toHaveBeenCalledWith('/api/devices/export')
+      if (!exportedBlob) throw new Error('Export did not create a download blob')
+      const downloaded = await exportedBlob.text()
+      expect(downloaded).not.toContain('must-not-export')
+      expect(downloaded).not.toContain('password')
+      expect(click).toHaveBeenCalled()
+      expect(revokeObjectURL).toHaveBeenCalledWith('blob:device-export')
+    } finally {
+      click.mockRestore()
+      if (originalCreate) Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: originalCreate })
+      else delete (URL as unknown as { createObjectURL?: unknown }).createObjectURL
+      if (originalRevoke) Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: originalRevoke })
+      else delete (URL as unknown as { revokeObjectURL?: unknown }).revokeObjectURL
+    }
   })
 })
