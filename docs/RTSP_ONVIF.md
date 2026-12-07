@@ -1,8 +1,8 @@
 # RTSP and ONVIF
 
-## RTSP status
+## RTSP
 
-Implemented for Compose compatibility mode. MediaMTX serves TCP RTSP on loopback port 8554 and the FFmpeg publisher generates 12 distinct H.264 test-pattern streams:
+MediaMTX serves TCP RTSP on `127.0.0.1:8554` in Compose compatibility mode. FFmpeg publishes one configured source per camera from `config/cameras.json`. Paths, resolution, FPS, hue/source parameters, and PTZ capability are loaded from this shared manifest.
 
 ```text
 rtsp://localhost:8554/cam-01/stream1
@@ -10,33 +10,44 @@ rtsp://localhost:8554/cam-01/stream1
 rtsp://localhost:8554/cam-12/stream1
 ```
 
-CAM-01/02/04-07/09/10/12 permit anonymous reads as vulnerable-profile scenarios. CAM-03/08/11 require username `secure-viewer` and the password from `RTSP_SECURE_PASSWORD` (Compose default: `range-secure-lab`). Publisher credentials come from `RTSP_PUBLISH_PASSWORD`. Set private values in `.env`; do not expose these lab services publicly. The host URL is a Compose compatibility endpoint and does not represent camera-IP interfaces.
-
-The API reports `rtsp_url`, `rtsp_requires_auth`, and `rtsp_status` from the internal MediaMTX Control API. Browser playback remains MJPEG.
-
-Read a vulnerable-profile camera anonymously with FFmpeg:
+Each camera has a distinct publisher username, viewer username, and password. Passwords are HMAC-derived from `RTSP_CREDENTIAL_MASTER`, which `scripts/install.sh` creates in a mode-600 `.env`. View credentials locally with:
 
 ```sh
-ffmpeg -rtsp_transport tcp -i rtsp://localhost:8554/cam-01/stream1 -frames:v 1 frame.jpg
+python3 scripts/show-camera-credentials.py CAM-03
 ```
 
-Read secure-profile CAM-03 with the configured lab credentials:
+RTSP readers must use those credentials by default. Vulnerable-profile anonymous reads are disabled unless `ENABLE_VULNERABLE_RTSP=true` is explicitly set in `.env`. Use that option only on the loopback-bound training deployment. `CAMERA_OFFLINE_IDS=CAM-03,CAM-12` in `.env` stops publishers for those cameras; MediaMTX readiness, API status, dashboard status, and overview counts then report the paths offline.
+
+The API reports per-camera `rtsp_url`, viewer username, `rtsp_status`, configured resolution/FPS, and `rtsp_requires_auth`. `/api/health` separately reports `rtsp_control_api`, aggregate RTSP status, online count, and expected count.
+
+The dashboard uses hls.js to play the MediaMTX HLS rendition of each RTSP source through a same-origin API proxy. The API injects credentials server-side rather than returning them to the browser and rewrites playlist segment paths/MediaMTX session query values to same-origin proxy paths. The API remains unauthenticated, so keep its port loopback-bound.
+
+Example playback after viewing local credentials:
 
 ```sh
-ffmpeg -rtsp_transport tcp -i rtsp://secure-viewer:range-secure-lab@localhost:8554/cam-03/stream1 -frames:v 1 frame.jpg
+ffmpeg -rtsp_transport tcp -i 'rtsp://viewer-cam-03:CAMERA_PASSWORD@localhost:8554/cam-03/stream1' -frames:v 1 frame.jpg
 ```
 
-VLC accepts the same RTSP URLs. Change the secure password in `.env` if using a non-default local value.
+VLC accepts the same URI. Streams are generated camera-specific test patterns, not recorded footage. Compose URLs are path-based compatibility identities, not distinct camera IP interfaces.
 
-## ONVIF status
+## ONVIF
 
-Not implemented. There is no WS-Discovery responder, ONVIF Device/Media service, PTZ interface, or ONVIF authentication.
+The separate `onvif` Compose service implements a limited ONVIF Network Video Transmitter profile:
 
-## Verification requirements for a future implementation
+- UDP WS-Discovery Probe and Resolve responses identify each configured camera and its Device service XAddr.
+- Device service: `GetDeviceInformation`, `GetCapabilities`, `GetServices`, `GetSystemDateAndTime`, `GetScopes`, and `GetHostname`.
+- Media service: `GetProfiles`, `GetVideoSources`, and `GetStreamUri`; returned stream URI points to the configured RTSP path.
+- PTZ service is advertised for cameras marked `ptz: true` in the manifest; it supports `GetNodes`, `GetConfigurations`, `GetStatus`, `ContinuousMove`, `AbsoluteMove`, and `Stop` using an in-memory motion simulation.
+- Device SOAP requests accept HTTP Basic or WS-Security UsernameToken PasswordDigest authentication with the same per-camera viewer identity. Discovery itself is unauthenticated by design.
 
-- RTSP verified on this host with MediaMTX v1.22.1 and FFmpeg: all 12 paths became ready; FFmpeg read a frame from a vulnerable path; anonymous access to a secure path was rejected; authenticated playback succeeded.
-- Repeat with VLC/FFmpeg against the Compose service after startup.
-- Confirm WS-Discovery and GetDeviceInformation using an independent ONVIF client on the isolated lab segment.
-- Per-camera IP connectivity still requires the future isolated Linux network implementation.
+The ONVIF HTTP service is loopback-published at port 8081 and WS-Discovery UDP at port 3702. Docker Desktop multicast delivery is unverified and may not cross its VM/bridge. Native Docker Compose multicast and external ONVIF clients have not been tested in this environment. The Linux network controller and per-camera IP interfaces remain unimplemented, so the advertised XAddrs use the configured `ONVIF_PUBLIC_BASE_URL` compatibility address.
 
-No interoperability claim should be made until those tests run against the actual services.
+WSDL retrieval, event services, imaging, configuration writes, firmware management, and full PTZ mechanics are not implemented. This is an interoperable protocol subset, not a complete camera firmware emulator.
+
+## Verification
+
+- MediaMTX v1.22.1 native binary and FFmpeg tested all 12 RTSP paths, unique viewer credentials, HLS playlist/segment proxying, configured frame dimensions, and offline simulation.
+- The same integration test fetched an authenticated MediaMTX playlist and segment through the API proxy.
+- ONVIF SOAP tests cover device information, capabilities, profiles, stream URI, authentication rejection, and PTZ capability boundaries.
+- The `onvif-zeep` client library independently calls Device, Media, and PTZ operations over loopback HTTP. The `WSDiscovery` package parser independently parses actual UDP Probe response packets containing all 12 XAddrs.
+- Docker Compose runtime and Docker multicast behavior are not verified because Docker is not installed on the current host.

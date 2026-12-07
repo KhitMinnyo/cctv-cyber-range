@@ -3,3 +3,6 @@ uvicorn[standard]>=0.27,<0.35
 SQLAlchemy>=2.0,<2.1
 alembic>=1.13,<2
 pillow>=10.2,<12
+PyYAML>=6,<7
+imageio-ffmpeg>=0.6,<1
+defusedxml>=0.7.1,<1

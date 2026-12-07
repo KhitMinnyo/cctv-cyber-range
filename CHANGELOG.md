@@ -9,8 +9,13 @@
 - Add dashboard search, filters, grid/list layout, API polling, and API-backed camera/offline status; disable unfinished sections.
 - Report unavailable lab/findings and network emulation as unimplemented rather than successful zero counts.
 - Remove generated TypeScript output files and prevent future build output from polluting the source tree.
-- Add MediaMTX with 12 individual FFmpeg-published RTSP/H.264 paths, anonymous vulnerable-profile reads, authenticated secure-profile reads, and API-reported stream state.
-- Verify RTSP paths and access profiles with MediaMTX v1.22.1 and FFmpeg; add an optional native RTSP interoperability test.
+- Consolidate camera model/source/profile metadata in a validated manifest; derive unique per-camera/purpose publisher and viewer credentials from a private master key.
+- Add MediaMTX with 12 FFmpeg-published RTSP/H.264 paths, per-camera source settings, offline simulation, and opt-in anonymous vulnerable-profile reads.
+- Add MediaMTX HLS playback through a same-origin authenticated API proxy; keep HLS secrets out of API responses.
+- Add an ONVIF Device/Media SOAP subset, WS-Discovery Probe/Resolve, WS-Security authentication, and PTZ simulation for supported cameras.
+- Add authenticated HLS proxying so browser credentials are injected server-side and MediaMTX session/segment paths remain same-origin.
+- Report ONVIF health/discovery readiness and keep camera/RTSP/ONVIF status distinct from API process health.
+- Validate MediaMTX/FFmpeg and ONVIF with protocol integration tests; Docker/Compose runtime remains unverified on this host.
 
 ## 0.1.0
 

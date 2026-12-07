@@ -1,55 +1,61 @@
 # Development Status
 
-Last updated: 2026-12-05
+Last updated: 2026-12-06
 
 ## Environment
 
-- OS/architecture: macOS Darwin 27.2, arm64; 24 GiB RAM.
-- Python: 3.9.6. Node.js/npm: 26.14.0 / 11.21.3.
-- Docker/Compose, system FFmpeg, iproute2, nftables, and dnsmasq are unavailable. RTSP was tested using a checksum-verified native MediaMTX binary and the FFmpeg binary distributed by `imageio-ffmpeg`.
-- Native Linux namespace, VLAN, ARP, and nftables operations are unsupported here; none were attempted.
+- macOS Darwin 27.2, arm64; 24 GiB RAM.
+- Python 3.9.6; Node.js/npm 26.14.0 / 11.21.3.
+- Docker/Compose, system FFmpeg, iproute2, nftables, and dnsmasq are unavailable.
+- RTSP integration used a checksum-verified MediaMTX v1.22.1 native binary and the FFmpeg binary from `imageio-ffmpeg`.
+- No host routes, interfaces, firewall rules, namespaces, or privileged network changes were made.
 
-## Current Phase
+## Implemented
 
-The Phase 1 foundation is audited and stabilized; the RTSP protocol milestone now runs in Compose compatibility mode. The dashboard has working inventory search/filters, grid/list layout, 5-second API refresh, and API-backed connection/camera/RTSP status. Unimplemented navigation is disabled. Startup upgrades SQLite through Alembic and adopts compatible unversioned tables without dropping camera data. Tests use isolated temporary databases.
+- Phase 1 FastAPI/SQLite camera inventory and React dashboard with search, filters, layout switching, and live API state.
+- Canonical `config/cameras.json` drives camera seed metadata, per-camera RTSP paths, synthetic source hue, resolution/FPS, profile, and PTZ capability.
+- Twelve actual RTSP H.264 streams via MediaMTX; per-camera/purpose usernames/passwords are HMAC-derived from a random local master key.
+- Offline simulation via `CAMERA_OFFLINE_IDS`; MediaMTX readiness drives API, overview, camera and ONVIF online state.
+- Vulnerable anonymous RTSP access is off by default; `ENABLE_VULNERABLE_RTSP=true` explicitly opts in for vulnerable-profile paths.
+- hls.js plays MediaMTX HLS from the same RTSP streams. FastAPI proxies playlists and segments and injects credentials server-side.
+- Separate ONVIF service supports WS-Discovery Probe/Resolve; Device/Media SOAP operations; WS-Security UsernameToken digest and Basic auth; stream profiles/URIs; PTZ simulation on configured cameras.
+- Compose definitions for one-shot MediaMTX config generation, MediaMTX, FFmpeg publisher, API, ONVIF, and frontend, with loopback-only published ports.
+- Alembic schema adoption, migration-safe SQLite startup, audit, and deployment/testing docs.
 
 ## Feature Truth Table
 
 | Feature | State |
 |---|---|
-| FastAPI health/overview/camera list/detail | Implemented and tested |
-| 12 unique camera inventory records | Implemented and tested; addresses are metadata |
-| Synthetic browser MJPEG | Implemented and tested; generated test scene, not camera footage |
-| MediaMTX/FFmpeg RTSP: 12 distinct H.264 paths | Implemented and tested against MediaMTX API and FFmpeg RTSP reader |
-| RTSP vulnerable/secure profile access | Implemented and tested: anonymous read on vulnerable paths; credential-required secure paths |
-| RTSP status and URL in camera API/dashboard | Implemented; status comes from MediaMTX Control API when configured |
-| Dashboard search, filters, grid/list, API polling | Implemented and frontend-tested |
-| Alembic startup migration, existing schema adoption, safe downgrade refusal | Implemented and migration-tested with 12 rows preserved |
-| Compose configuration | Authored; build/start blocked because Docker is absent |
-| Reset script confirmation | Implemented; destructive confirmation path not executed |
-| Independent HTTP/HTTPS camera services | Not implemented |
-| ONVIF / WS-Discovery | Not implemented |
-| Real interfaces, IP/MAC, VLAN, DHCP, DNS, routing, ARP, firewall | Not implemented |
-| Kali connectivity | Not implemented |
-| NVR ingest, recording, playback | Not implemented |
-| Vulnerability behavior/findings and hands-on labs | Not implemented; profile values are labels only |
-| Authentication, audit log, event persistence, WebSocket updates | Not implemented |
-| Playwright browser tests | Not implemented; current frontend tests use Vitest/jsdom |
+| 12 camera IDs, model/profile/stream manifest | Implemented and tested |
+| RTSP DESCRIBE/SETUP/PLAY and unique camera credentials | Implemented; native MediaMTX + FFmpeg interoperability-tested |
+| Per-camera source, resolution, FPS | Implemented; decoded frame dimensions tested |
+| Camera offline status/simulation | Implemented; 11-online/1-offline integration tested |
+| Browser RTSP-derived playback | Implemented using authenticated MediaMTX HLS through API proxy; HLS playlist/segment verified. No real browser/Playwright test. |
+| ONVIF WS-Discovery Probe/Resolve | Implemented; real loopback UDP packets tested and parsed with `WSDiscovery` package |
+| ONVIF Device/Media, capabilities, stream URI, auth | Implemented subset; independently tested using `onvif-zeep`/Zeep |
+| PTZ simulation | Implemented for CAM-02/06/11; Zeep GetNodes/Configurations/Move/Status tested |
+| Anonymous vulnerable RTSP | Opt-in only; default-off configuration tested |
+| Independent IP/MAC interfaces and true VLAN/L2/L3 | Not implemented; current addresses are metadata |
+| ONVIF WSDL hosting, events/imaging/config writes/full PTZ | Not implemented |
+| HTTP/HTTPS camera management services | Not implemented |
+| NVR ingest/record/retention/playback | Not implemented |
+| Vulnerability findings engine, labs, scoring | Not implemented |
+| User auth, audit/event storage, WebSockets | Not implemented |
+| Docker Compose image build/start | Config authored; not run because Docker is unavailable |
+| Docker Desktop multicast | Not verified; UDP mapping does not guarantee multicast traversal |
+| Playwright | Not implemented; current UI tests use Vitest/jsdom |
 
 ## Verification Results
 
-- Backend: `.venv/bin/python -m pytest -q` with `MEDIAMTX_BIN` and `FFMPEG_BIN` -> 7 passed, including RTSP integration.
-- RTSP integration: all 12 streams became ready; anonymous vulnerable-path access and authenticated secure-path access passed; API status mapped all 12 as online.
-- Frontend: `npm test` -> 3 passed.
-- Frontend: `npm run build` -> TypeScript check and Vite build passed.
-- Frontend: `npm audit` -> zero vulnerabilities.
-- Alembic test starts from a legacy ORM-created, unversioned device table and verifies all 12 rows remain after upgrade.
-- Isolated API smoke test: health reports `network_emulation: not_implemented`; 12 unique IP/MAC records load; labs and findings are `null`, while the 9 vulnerable profile labels are counted separately.
-- `bash -n scripts/*.sh` and `git diff --check` -> passed.
-- MediaMTX configuration validation -> passed. Docker Compose build/start, ONVIF, and Linux network connectivity -> not run; Docker/Linux tools unavailable.
+- Backend full suite with `MEDIAMTX_BIN`/`FFMPEG_BIN`: 15 passed.
+- RTSP integration: all 12 unique paths/auth identities ready; FFmpeg playback and dimensions verified; HLS playlist/segment proxied; one offline camera transitioned to offline status.
+- ONVIF: SOAP, WSSE auth/replay handling, Probe/Resolve, Device/Media/stream URI, and PTZ covered. Independent Zeep SOAP client and WSDiscovery parser tests passed.
+- Frontend: 4 Vitest/jsdom tests passed; TypeScript/Vite build passed; `npm audit` reported zero vulnerabilities.
+- Generated MediaMTX configuration validated; Compose YAML parsed; shell syntax and `git diff --check` passed.
+- Compose build/start, VLC, Docker multicast, and Linux network integration were not run.
 
-## Next Milestone
+## Next Phase
 
-Implement ONVIF and independent HTTP/HTTPS camera services, then NVR ingest/recording. Real layer-2/3 emulation requires a dedicated Linux VM and explicit approval before privileged network modifications. Controlled vulnerability scenarios and labs depend on those services and isolation controls.
+Validate deployment with Docker on a supported host and verify WS-Discovery/ONVIF with independent clients in the Compose environment. Then implement true per-camera Linux network namespaces/interfaces/VLAN/firewall/DHCP/DNS only on a dedicated Linux VM after explicit approval for privileged networking. NVR, camera HTTP management, labs, and broader vulnerability scenarios remain future work.
 
-See [DEVELOPMENT_AUDIT.md](DEVELOPMENT_AUDIT.md) and [TESTING.md](TESTING.md) for audit findings and detailed coverage.
+See [DEVELOPMENT_AUDIT.md](DEVELOPMENT_AUDIT.md), [RTSP_ONVIF.md](RTSP_ONVIF.md), and [TESTING.md](TESTING.md).

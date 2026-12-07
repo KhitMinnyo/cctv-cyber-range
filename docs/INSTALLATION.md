@@ -2,7 +2,7 @@
 
 ## Docker Compose
 
-Run `./scripts/install.sh`, then `./scripts/start.sh`. The installer checks Docker/Compose and identifies macOS compatibility mode. The dashboard binds to loopback at port 8080, the API at port 8000, and RTSP at port 8554. Alembic upgrades run automatically at API startup. Set RTSP credentials in `.env` before start. Use `./scripts/health-check.sh`, `./scripts/stop.sh`, or `./scripts/backup.sh` as needed. `./scripts/reset.sh` asks for the exact word `RESET`, then removes Compose containers and the persistent database volume; this is destructive and cannot be undone without a backup.
+Run `./scripts/install.sh`, then `./scripts/start.sh`. The installer checks Docker/Compose, generates a random camera credential master in `.env` if needed, and identifies macOS compatibility mode. Dashboard/API/RTSP/HLS/ONVIF ports bind to loopback. Alembic upgrades run automatically. Use `scripts/show-camera-credentials.py CAM-03` to display local viewer credentials. Vulnerable anonymous RTSP is disabled unless explicitly enabled in `.env`. `./scripts/health-check.sh`, `./scripts/stop.sh`, and `./scripts/backup.sh` are available. `./scripts/reset.sh` asks for exact `RESET` confirmation before removing the Compose database volume.
 
 ## Local development
 
@@ -15,7 +15,7 @@ python -m pip install -r backend/requirements-dev.txt
 make dev-api
 ```
 
-In another terminal install frontend packages from `frontend/` and run `npm run dev`. The development UI is served on loopback port 5173 and proxies the API to loopback port 8000. Run `npm test` and `npm run build` in `frontend/` to verify the UI.
+In another terminal install frontend packages from `frontend/` and run `npm run dev`. The development UI is served on loopback port 5173 and proxies the API to loopback port 8000. Set `RTSP_CREDENTIAL_MASTER` and `CAMERA_CONFIG_DIR` before starting MediaMTX/publisher/ONVIF development processes; keep `ONVIF_DISCOVERY_ENABLED=false` unless explicitly running the loopback discovery test. Run `npm test` and `npm run build` in `frontend/` to verify the UI.
 
 ## Full Linux networking
 

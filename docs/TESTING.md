@@ -1,15 +1,25 @@
 # Testing
 
-## Commands
+## Install Test Dependencies
 
-From the repository root after installing `backend/requirements-dev.txt` and frontend npm dependencies:
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r backend/requirements-dev.txt
+cd frontend && npm install
+```
+
+## Unit, ONVIF, and Frontend Tests
 
 ```sh
 .venv/bin/python -m pytest -q
 cd frontend && npm test && npm run build && npm audit
 ```
 
-To run the RTSP integration test, provide a local MediaMTX binary and use the FFmpeg binary installed through `imageio-ffmpeg`:
+Backend ONVIF tests use real loopback UDP SOAP-XML Probe/Resolve, WS-Security checks, and a separate uvicorn process with the independent `onvif-zeep`/Zeep client. RTSP interoperability is a separately gated test so missing binaries are explicitly marked skipped in a default run.
+
+## RTSP Integration
+
+Provide a MediaMTX release binary for the host and use `imageio-ffmpeg`'s packaged FFmpeg binary:
 
 ```sh
 MEDIAMTX_BIN=/path/to/mediamtx \
@@ -17,14 +27,14 @@ FFMPEG_BIN="$(.venv/bin/python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.g
 .venv/bin/python -m pytest -q backend/tests/test_rtsp_integration.py
 ```
 
-Backend tests run against a temporary database and cover health metadata, inventory uniqueness/count, non-fabricated lab/finding values, JPEG frame validity, adoption of an existing unversioned device table without dropping its 12 records, and refusal to downgrade/drop adopted data. Frontend tests cover search, VLAN filtering, list layout, offline indicators, and disabled unimplemented navigation.
+The test binds MediaMTX to ephemeral loopback ports, publishes all 12 camera paths, verifies unique RTSP authentication and decoded resolution, proxies an authenticated HLS playlist/segment through FastAPI, then restarts the publisher with CAM-12 offline and verifies the stream status transition. It makes no host network configuration changes.
 
-## Latest verified results
+## Latest Results
 
-- Backend: 7 passed with `MEDIAMTX_BIN` and `FFMPEG_BIN` configured.
-- Frontend: 3 passed.
-- RTSP integration: MediaMTX v1.22.1 + FFmpeg verified 12 ready paths, anonymous vulnerable-path playback, secure-path auth rejection, authenticated playback, and MediaMTX API status mapping.
-- TypeScript check + Vite production build: passed.
-- `npm audit`: zero reported vulnerabilities.
-- Shell syntax and `git diff --check`: passed.
-- Docker Compose build/start, Playwright/browser automation, ONVIF, and Linux network integration: not run. Docker and Linux networking tools are unavailable on the current macOS host. RTSP used a downloaded native MediaMTX binary and `imageio-ffmpeg`, not Compose.
+- Backend: 15 passed with `MEDIAMTX_BIN` and `FFMPEG_BIN` set.
+- RTSP: 12 unique streams, unique credentials, stream resolution, HLS proxy and offline transition passed.
+- ONVIF: Device/Media/PTZ through independent Zeep, plus UDP Probe/Resolve parsed by the `WSDiscovery` package passed.
+- Frontend: 4 Vitest/jsdom tests passed.
+- TypeScript/Vite build passed; npm audit reported zero vulnerabilities.
+- MediaMTX generated config validation, Compose YAML parse, shell syntax, and `git diff --check` passed.
+- Docker Compose build/start, Docker multicast, Playwright, VLC, and native Linux network integration were not run because Docker/Linux tooling is unavailable here.

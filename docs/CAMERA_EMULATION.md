@@ -2,11 +2,11 @@
 
 ## Current implementation
 
-The current inventory has 12 records with distinct IDs, IP metadata, MAC metadata, locations, and secure/vulnerable profile labels. IP/MAC values are not bound to independent interfaces. The HTTP API provides inventory/detail endpoints and generated per-record MJPEG feeds. Compose also runs one FFmpeg publisher per camera into a distinct MediaMTX path (`cam-01/stream1` through `cam-12/stream1`) using generated H.264 test patterns.
+`config/cameras.json` is the source for the 12 camera seed records, IP/MAC metadata, profile, stream path, resolution/FPS/source settings, and PTZ capability. IP/MAC values are not bound to independent interfaces. Compose runs one FFmpeg publisher per camera into a distinct MediaMTX path (`cam-01/stream1` through `cam-12/stream1`) using configured generated H.264 test patterns. A shared credential master derives unique publisher/viewer identities per camera and purpose.
 
 ## Not implemented
 
-Independent HTTP/HTTPS camera management services, per-model service behavior, login/configuration endpoints, ONVIF, and live device management are not implemented. RTSP does apply the profile distinction: vulnerable-profile paths permit anonymous reads, while secure-profile paths require the configured `secure-viewer` credential. This is an isolated stream scenario, not a complete firmware emulator.
+Independent HTTP/HTTPS camera management services, per-model login/configuration endpoints, and per-camera IP services are not implemented. ONVIF is a separate protocol service with per-camera device information and Media profiles. Anonymous RTSP reads are disabled by default; setting `ENABLE_VULNERABLE_RTSP=true` explicitly enables anonymous reads only for vulnerable-profile paths. This is an isolated stream scenario, not a complete firmware emulator.
 
 ## Verification
 

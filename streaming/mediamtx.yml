@@ -1,55 +1,19 @@
 logLevel: warn
-
 rtsp: true
 rtspTransports: [tcp]
 rtspAddress: :8554
 rtspAuthMethods: [basic]
-
 rtmp: false
-hls: false
+hls: true
+hlsAddress: :8888
+hlsAlwaysRemux: true
+hlsVariant: fmp4
+hlsAllowOrigins: ["http://localhost:8080", "http://127.0.0.1:8080"]
 webrtc: false
 srt: false
 moq: false
-
 api: true
 apiAddress: :9997
-
 authMethod: internal
-authInternalUsers:
-  - user: camera-publisher
-    pass:
-    ips: []
-    permissions:
-      - action: publish
-        path: "~^cam-(0[1-9]|1[0-2])/stream1$"
-  - user: any
-    pass:
-    ips: []
-    permissions:
-      - action: read
-        path: "~^cam-(01|02|04|05|06|07|09|10|12)/stream1$"
-  - user: secure-viewer
-    pass:
-    ips: []
-    permissions:
-      - action: read
-        path: "~^cam-(03|08|11)/stream1$"
-  - user: any
-    pass:
-    ips: [127.0.0.1, "::1", 172.16.0.0/12]
-    permissions:
-      - action: api
-
-paths:
-  cam-01/stream1: { source: publisher }
-  cam-02/stream1: { source: publisher }
-  cam-03/stream1: { source: publisher }
-  cam-04/stream1: { source: publisher }
-  cam-05/stream1: { source: publisher }
-  cam-06/stream1: { source: publisher }
-  cam-07/stream1: { source: publisher }
-  cam-08/stream1: { source: publisher }
-  cam-09/stream1: { source: publisher }
-  cam-10/stream1: { source: publisher }
-  cam-11/stream1: { source: publisher }
-  cam-12/stream1: { source: publisher }
+authInternalUsers: []
+paths: {}

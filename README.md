@@ -1,12 +1,12 @@
 # CCTV Cyber Range
 
-An isolated training platform foundation for CCTV security research. Phase 1 provides a FastAPI/SQLite inventory API, twelve uniquely identified camera records, animated per-camera MJPEG feeds, and a React control-room dashboard.
+An isolated training platform for CCTV security research. It includes a FastAPI/SQLite camera inventory, twelve configured stream identities, MediaMTX RTSP/HLS, a limited ONVIF service, and a React control-room dashboard.
 
-> **Current scope:** this is an application/protocol range, not yet a full network cyber range. RTSP is implemented as per-camera MediaMTX paths in Compose compatibility mode. Camera IP/MAC/VLAN values remain metadata; independent interfaces, ONVIF, DHCP, routing, and Kali connectivity are not implemented. See [development status](docs/DEVELOPMENT_STATUS.md).
+> **Current scope:** this is an application/protocol range, not yet a full network cyber range. Per-camera RTSP and a subset of ONVIF SOAP/WS-Discovery are implemented in compatibility mode. Camera IP/MAC/VLAN values remain metadata; independent interfaces, DHCP, routing, NVR, and Kali connectivity are not implemented. Compose multicast discovery and Docker deployment have not been verified on this host. See [development status](docs/DEVELOPMENT_STATUS.md).
 
 ## Quick start
 
-Requirements: Docker Engine with Compose v2. The Compose frontend binds to `127.0.0.1:8080`, and the API binds to `127.0.0.1:8000`.
+Requirements: Docker Engine with Compose v2 and OpenSSL. `scripts/install.sh` generates a private `.env` credential master on first setup. Dashboard/API/RTSP/HLS/ONVIF ports bind to `127.0.0.1`.
 
 ```sh
 ./scripts/install.sh
@@ -15,24 +15,30 @@ Requirements: Docker Engine with Compose v2. The Compose frontend binds to `127.
 
 Open <http://localhost:8080>. API documentation is at <http://localhost:8000/docs>.
 
+Use `scripts/show-camera-credentials.py CAM-03` to display a camera's unique RTSP/ONVIF viewer credentials locally. The dashboard plays the MediaMTX HLS rendition of the same FFmpeg-published RTSP stream in browsers with Media Source support. Vulnerable anonymous RTSP reads are disabled by default; set `ENABLE_VULNERABLE_RTSP=true` in the private `.env` only for an explicitly isolated exercise.
+
 For local development without Compose, install `backend/requirements-dev.txt`, run the API with `make dev-api`, and install frontend dependencies with `npm install` in `frontend/` followed by `npm run dev`. The Vite server proxies `/api` to port 8000.
 
 ## Host support
 
-macOS and Docker Desktop run the web/API/RTSP compatibility mode. They cannot provide the host Linux namespaces, bridges, VLAN interfaces, ARP behavior, nftables, or host networking needed by the full range. Full network emulation is targeted at a dedicated native Ubuntu Linux host/VM and is not implemented. Do not expose the services to untrusted networks.
+macOS and Docker Desktop run the web/API/RTSP/HLS/ONVIF compatibility services. They cannot provide the host Linux namespaces, bridges, VLAN interfaces, ARP behavior, nftables, or host networking needed by the full range; Docker multicast behavior is also unverified. Full network emulation is targeted at a dedicated native Ubuntu Linux host/VM and is not implemented. Do not expose the services to untrusted networks.
 
 ## Current features
 
 - Seeded twelve-camera SQLite inventory, including unique lab IP/MAC identities across VLAN 10 and 20.
 - Camera list/detail/overview and health API endpoints.
 - Per-camera animated synthetic MJPEG streams with live timestamps and unique camera overlays.
-- Twelve actual RTSP/H.264 test-pattern streams with profile-specific anonymous/authenticated read access.
+- Twelve actual RTSP/H.264 test-pattern streams with unique per-camera authentication; optional anonymous vulnerable-profile reads are disabled by default.
+- Per-camera unique RTSP publisher/viewer usernames and passwords derived from a local master key; resolution/FPS/source/path/PTZ capabilities come from `config/cameras.json`.
+- Camera offline simulation through `CAMERA_OFFLINE_IDS`; API and dashboard status read MediaMTX stream readiness.
+- ONVIF Device/Media SOAP operations, per-camera WS-Security credentials, PTZ simulation on capable profiles, and UDP WS-Discovery.
+- MediaMTX HLS browser playback sourced from the same streams.
 - Responsive dark dashboard with API polling, camera search, status/VLAN/recording/motion filters, grid/list views, offline indicators, and device details.
 - Compose services with persistent database, loopback-only port bindings, health checks, restart policies, and container memory limits.
 - Alembic-managed startup migration that adopts the existing unversioned Phase 1 device table without dropping camera records.
 - Isolated backend API/migration tests and frontend interaction tests.
 
-Compose RTSP paths are `rtsp://localhost:8554/cam-01/stream1` through `cam-12/stream1`. The streams are generated test patterns, not camera footage. Secure-profile cameras require `secure-viewer` credentials; see [RTSP/ONVIF status](docs/RTSP_ONVIF.md).
+Compose RTSP paths are `rtsp://localhost:8554/cam-01/stream1` through `cam-12/stream1`. Sources are generated per-camera test patterns, not recorded camera footage. Each camera has unique credentials; discover them with the local helper above. ONVIF Device service URLs are returned in camera details. The UDP discovery service listens on port 3702, but Docker Desktop multicast behavior is unverified. Compose path identities do not create per-camera IP interfaces.
 
 ## Development
 

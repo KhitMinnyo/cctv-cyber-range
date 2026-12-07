@@ -1,7 +1,8 @@
 FROM python:3.12-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg ca-certificates && rm -rf /var/lib/apt/lists/*
+RUN pip install --no-cache-dir "PyYAML>=6,<7"
 WORKDIR /app
-COPY publisher.py .
+COPY . .
 RUN useradd --create-home --uid 10002 streamer
 USER streamer
 ENV PYTHONUNBUFFERED=1

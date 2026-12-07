@@ -1,31 +1,58 @@
 services:
+  stream-config:
+    build: ./streaming
+    command: ["python", "generate_config.py"]
+    environment:
+      CAMERA_CONFIG_DIR: /app/config
+      MEDIAMTX_CONFIG_OUTPUT: /generated/mediamtx.yml
+      RTSP_CREDENTIAL_MASTER: ${RTSP_CREDENTIAL_MASTER:?Run scripts/install.sh to initialize .env first}
+      ENABLE_VULNERABLE_RTSP: ${ENABLE_VULNERABLE_RTSP:-false}
+    volumes:
+      - ./config:/app/config:ro
+      - media-config:/generated
+    restart: "no"
+    mem_limit: 128m
   mediamtx:
     image: bluenviron/mediamtx:1.22.1
+    command: ["/config/mediamtx.yml"]
     volumes:
-      - ./streaming/mediamtx.yml:/mediamtx.yml:ro
-    environment:
-      MTX_AUTHINTERNALUSERS_0_PASS: ${RTSP_PUBLISH_PASSWORD:-range-publish-lab}
-      MTX_AUTHINTERNALUSERS_2_PASS: ${RTSP_SECURE_PASSWORD:-range-secure-lab}
+      - media-config:/config:ro
     ports:
       - "127.0.0.1:8554:8554/tcp"
+      - "127.0.0.1:8888:8888/tcp"
+    depends_on:
+      stream-config:
+        condition: service_completed_successfully
     restart: unless-stopped
     mem_limit: 256m
   stream-publisher:
     build: ./streaming
     environment:
-      RTSP_PUBLISH_PASSWORD: ${RTSP_PUBLISH_PASSWORD:-range-publish-lab}
+      CAMERA_CONFIG_DIR: /app/config
+      RTSP_CREDENTIAL_MASTER: ${RTSP_CREDENTIAL_MASTER:?Run scripts/install.sh to initialize .env first}
+      CAMERA_OFFLINE_IDS: ${CAMERA_OFFLINE_IDS:-}
+    volumes:
+      - ./config:/app/config:ro
     depends_on:
-      - mediamtx
+      mediamtx:
+        condition: service_started
     restart: unless-stopped
     mem_limit: 512m
   api:
     build: ./backend
     environment:
       DATABASE_URL: sqlite:////app/data/cctv-range.db
+      CAMERA_CONFIG_DIR: /app/config
+      RTSP_CREDENTIAL_MASTER: ${RTSP_CREDENTIAL_MASTER:?Run scripts/install.sh to initialize .env first}
+      ENABLE_VULNERABLE_RTSP: ${ENABLE_VULNERABLE_RTSP:-false}
       MEDIAMTX_API_URL: http://mediamtx:9997
       RTSP_PUBLIC_BASE_URL: rtsp://localhost:8554
+      MEDIAMTX_HLS_URL: http://mediamtx:8888
+      ONVIF_HEALTH_URL: http://onvif:8081/health
+      ONVIF_PUBLIC_BASE_URL: http://localhost:8081
     volumes:
       - range-data:/app/data
+      - ./config:/app/config:ro
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
@@ -34,12 +61,35 @@ services:
       stream-publisher:
         condition: service_started
     healthcheck:
-      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/health')"]
+      test: ["CMD", "python", "-c", "import json; from urllib.request import urlopen; status=json.load(urlopen('http://127.0.0.1:8000/api/health')); assert status['rtsp_control_api']=='available'"]
+      interval: 20s
+      timeout: 4s
+      retries: 3
+      start_period: 60s
+    restart: unless-stopped
+    mem_limit: 512m
+  onvif:
+    build: ./backend
+    command: ["uvicorn", "app.onvif_service:app", "--host", "0.0.0.0", "--port", "8081"]
+    environment:
+      CAMERA_CONFIG_DIR: /app/config
+      RTSP_CREDENTIAL_MASTER: ${RTSP_CREDENTIAL_MASTER:?Run scripts/install.sh to initialize .env first}
+      MEDIAMTX_API_URL: http://mediamtx:9997
+      RTSP_PUBLIC_BASE_URL: rtsp://localhost:8554
+      ONVIF_PUBLIC_BASE_URL: http://localhost:8081
+      ONVIF_DISCOVERY_ENABLED: "true"
+    volumes:
+      - ./config:/app/config:ro
+    ports:
+      - "127.0.0.1:8081:8081/tcp"
+      - "127.0.0.1:3702:3702/udp"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import json; from urllib.request import urlopen; status=json.load(urlopen('http://127.0.0.1:8081/health')); assert status['discovery_ready']"]
       interval: 20s
       timeout: 4s
       retries: 3
     restart: unless-stopped
-    mem_limit: 512m
+    mem_limit: 256m
   frontend:
     build: ./frontend
     ports:
@@ -57,3 +107,4 @@ services:
 
 volumes:
   range-data:
+  media-config:

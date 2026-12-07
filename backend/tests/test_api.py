@@ -10,6 +10,7 @@ def test_health():
     assert response.status_code == 200
     assert response.json()["status"] == "ok"
     assert response.json()["network_emulation"] == "not_implemented"
+    assert response.json()["rtsp_status"] == "not_configured"
 
 
 def test_seeded_inventory_has_twelve_unique_devices():
@@ -23,6 +24,8 @@ def test_seeded_inventory_has_twelve_unique_devices():
     assert {camera["vlan"] for camera in cameras} == {10, 20}
     assert all(camera["rtsp_status"] == "not_configured" for camera in cameras)
     assert all(camera["rtsp_url"] is None for camera in cameras)
+    secure = {camera["id"] for camera in cameras if camera["profile"] == "secure"}
+    assert secure == {"CAM-03", "CAM-08", "CAM-11"}
     assert next(camera for camera in cameras if camera["id"] == "CAM-03")["rtsp_requires_auth"] is True
 
 
@@ -38,12 +41,20 @@ def test_overview_does_not_present_unimplemented_findings_or_labs_as_zero():
 
 def test_rtsp_url_uses_configured_public_base(monkeypatch):
     monkeypatch.setenv("RTSP_PUBLIC_BASE_URL", "rtsp://localhost:8554/")
+    monkeypatch.setenv("MEDIAMTX_HLS_URL", "http://mediamtx:8888")
+    monkeypatch.setenv("RTSP_CREDENTIAL_MASTER", "api-test-master-secret-at-least-32-chars")
     with TestClient(app) as client:
         response = client.get("/api/cameras/CAM-03")
     camera = response.json()
     assert response.status_code == 200
     assert camera["rtsp_url"] == "rtsp://localhost:8554/cam-03/stream1"
     assert camera["rtsp_requires_auth"] is True
+    assert camera["rtsp_username"] == "viewer-cam-03"
+    assert camera["hls_url"] == "/api/cameras/CAM-03/hls/index.m3u8"
+    assert "hls_authorization" not in camera
+    assert (camera["stream_width"], camera["stream_height"], camera["stream_fps"]) == (800, 450, 6)
+    assert camera["onvif_xaddr"] is None
+    assert camera["onvif_status"] == "not_configured"
 
 
 def test_camera_feed_frame_is_valid_jpeg():

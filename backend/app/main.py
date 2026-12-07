@@ -1,15 +1,18 @@
 from contextlib import asynccontextmanager
+import os
+from urllib.error import HTTPError, URLError
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .database import SessionLocal, get_db, migrate_database
+from .camera_config import camera_by_id, camera_username
 from .models import Device
 from .seed import seed_devices
-from .streaming import rtsp_statuses, rtsp_url
+from .streaming import aggregate_rtsp_status, hls_url, onvif_status, onvif_url, proxy_hls, rtsp_control_status, rtsp_statuses, rtsp_url
 from .video import mjpeg_stream
 
 
@@ -33,28 +36,51 @@ app.add_middleware(
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "mode": "compatibility", "network_emulation": "not_implemented"}
+    with SessionLocal() as db:
+        devices = db.scalars(select(Device).order_by(Device.device_id)).all()
+    statuses = rtsp_statuses(device.device_id for device in devices)
+    return {
+        "status": "ok",
+        "mode": "compatibility",
+        "network_emulation": "not_implemented",
+        "rtsp_status": aggregate_rtsp_status(statuses),
+        "rtsp_control_api": rtsp_control_status(statuses),
+        "rtsp_online": sum(status == "online" for status in statuses.values()),
+        "rtsp_expected": len(devices),
+        "onvif_status": onvif_status(),
+    }
 
 
-def serialize_device(device: Device, stream_status: str = "not_configured"):
+def serialize_device(device: Device, stream_status: str = "not_configured", onvif_state: str = "not_configured"):
+    camera_config = camera_by_id(device.device_id)
+    stream = camera_config["stream"] if camera_config else {}
+    profile = camera_config.get("profile", device.profile) if camera_config else device.profile
+    camera_status = device.status if stream_status == "not_configured" else stream_status
     return {
         "id": device.device_id,
-        "name": device.name,
-        "manufacturer": device.manufacturer,
-        "model": device.model,
-        "firmware": device.firmware,
-        "ip_address": device.ip_address,
-        "mac_address": device.mac_address,
-        "vlan": device.vlan,
-        "location": device.location,
-        "profile": device.profile,
-        "status": device.status,
+        "name": camera_config["name"] if camera_config else device.name,
+        "manufacturer": camera_config["manufacturer"] if camera_config else device.manufacturer,
+        "model": camera_config["model"] if camera_config else device.model,
+        "firmware": camera_config["firmware"] if camera_config else device.firmware,
+        "ip_address": camera_config["ip_address"] if camera_config else device.ip_address,
+        "mac_address": camera_config["mac_address"] if camera_config else device.mac_address,
+        "vlan": camera_config["vlan"] if camera_config else device.vlan,
+        "location": camera_config["location"] if camera_config else device.location,
+        "profile": profile,
+        "status": camera_status,
         "recording": device.recording,
         "motion": device.motion,
         "stream_url": f"/api/cameras/{device.device_id}/mjpeg",
         "rtsp_url": rtsp_url(device.device_id),
+        "hls_url": hls_url(device.device_id),
+        "onvif_xaddr": onvif_url(device.device_id),
+        "onvif_status": onvif_state,
         "rtsp_status": stream_status,
-        "rtsp_requires_auth": device.profile == "secure",
+        "rtsp_username": camera_username(camera_config) if camera_config else None,
+        "rtsp_requires_auth": not (profile == "vulnerable" and os.getenv("ENABLE_VULNERABLE_RTSP", "false").lower() == "true"),
+        "stream_width": stream.get("width"),
+        "stream_height": stream.get("height"),
+        "stream_fps": stream.get("fps"),
     }
 
 
@@ -62,7 +88,8 @@ def serialize_device(device: Device, stream_status: str = "not_configured"):
 def list_cameras(db: Session = Depends(get_db)):
     devices = db.scalars(select(Device).order_by(Device.device_id)).all()
     statuses = rtsp_statuses(device.device_id for device in devices)
-    return [serialize_device(device, statuses[device.device_id]) for device in devices]
+    onvif_state = onvif_status()
+    return [serialize_device(device, statuses[device.device_id], onvif_state) for device in devices]
 
 
 @app.get("/api/cameras/{device_id}")
@@ -71,7 +98,7 @@ def get_camera(device_id: str, db: Session = Depends(get_db)):
     if device is None:
         raise HTTPException(status_code=404, detail="Camera not found")
     statuses = rtsp_statuses([device.device_id])
-    return serialize_device(device, statuses[device.device_id])
+    return serialize_device(device, statuses[device.device_id], onvif_status())
 
 
 @app.get("/api/cameras/{device_id}/mjpeg")
@@ -84,13 +111,41 @@ def camera_stream(device_id: str, db: Session = Depends(get_db)):
     return StreamingResponse(mjpeg_stream(device.device_id, device.location), media_type="multipart/x-mixed-replace; boundary=frame")
 
 
+@app.get("/api/cameras/{device_id}/hls/{resource:path}")
+def camera_hls(device_id: str, resource: str, request: Request, db: Session = Depends(get_db)):
+    device = db.scalar(select(Device).where(Device.device_id == device_id.upper()))
+    camera = camera_by_id(device_id)
+    if device is None or camera is None:
+        raise HTTPException(status_code=404, detail="Camera not found")
+    status = rtsp_statuses([device.device_id])[device.device_id]
+    if status != "online":
+        raise HTTPException(status_code=503, detail=f"RTSP stream is {status}")
+    try:
+        payload, content_type = proxy_hls(camera, resource, request.url.query)
+    except HTTPError as exc:
+        code = 503 if exc.code in {401, 404, 503} else 502
+        raise HTTPException(status_code=code, detail="MediaMTX HLS resource is unavailable") from exc
+    except (URLError, OSError, RuntimeError) as exc:
+        raise HTTPException(status_code=502, detail="MediaMTX HLS service is unavailable") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid HLS resource path") from exc
+    return Response(payload, headers={"Content-Type": content_type, "Cache-Control": "no-store"})
+
+
 @app.get("/api/overview")
 def overview(db: Session = Depends(get_db)):
     devices = db.scalars(select(Device)).all()
+    statuses = rtsp_statuses(device.device_id for device in devices)
+    rtsp_configured = any(status != "not_configured" for status in statuses.values())
+    online = sum((statuses[device.device_id] if rtsp_configured else device.status) == "online" for device in devices)
+    offline = sum((statuses[device.device_id] if rtsp_configured else device.status) == "offline" for device in devices)
+    unknown = sum(statuses[device.device_id] == "unknown" for device in devices)
     return {
         "total_cameras": len(devices),
-        "online_cameras": sum(device.status == "online" for device in devices),
-        "offline_cameras": sum(device.status != "online" for device in devices),
+        "online_cameras": online,
+        "offline_cameras": offline,
+        "unknown_cameras": unknown,
+        "rtsp_status": aggregate_rtsp_status(statuses),
         "recording_cameras": sum(device.recording for device in devices),
         "network_mode": "compatibility",
         "network_status": "dashboard-only",
