@@ -13,6 +13,7 @@ from .camera_config import camera_by_id, camera_username
 from .models import Device
 from .seed import seed_devices
 from .streaming import aggregate_rtsp_status, control_camera_stream, hls_url, onvif_status, onvif_url, proxy_hls, publisher_control_status, rtsp_compat_url, rtsp_control_status, rtsp_statuses, rtsp_url
+from .stream_models import StreamConfiguration, StreamStatus
 from .video import mjpeg_stream
 
 
@@ -27,7 +28,7 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="CCTV Cyber Range API", version="0.1.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:8080"],
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:8080", "http://127.0.0.1:8080"],
     allow_credentials=False,
     allow_methods=["GET", "POST"],
     allow_headers=["Content-Type"],
@@ -55,8 +56,10 @@ def health():
 def serialize_device(device: Device, stream_status: str = "not_configured", onvif_state: str = "not_configured", control_state: str = "not_configured"):
     camera_config = camera_by_id(device.device_id)
     stream = camera_config["stream"] if camera_config else {}
+    stream_config = StreamConfiguration.model_validate(stream) if stream else None
     profile = camera_config.get("profile", device.profile) if camera_config else device.profile
     camera_status = device.status if stream_status == "not_configured" else stream_status
+    hls_state = stream_status if hls_url(device.device_id) else "not_configured"
     return {
         "id": device.device_id,
         "name": camera_config["name"] if camera_config else device.name,
@@ -78,6 +81,8 @@ def serialize_device(device: Device, stream_status: str = "not_configured", onvi
         "onvif_xaddr": onvif_url(device.device_id),
         "onvif_status": onvif_state,
         "rtsp_status": stream_status,
+        "stream_configuration": stream_config.model_dump() if stream_config else None,
+        "stream_status": StreamStatus(rtsp=stream_status, hls=hls_state).model_dump(),
         "stream_control_available": control_state == "available",
         "rtsp_username": camera_username(camera_config) if camera_config else None,
         "rtsp_requires_auth": not (profile == "vulnerable" and os.getenv("ENABLE_VULNERABLE_RTSP", "false").lower() == "true"),
@@ -107,7 +112,7 @@ def get_camera(device_id: str, db: Session = Depends(get_db)):
 
 @app.post("/api/cameras/{device_id}/stream/{action}")
 def camera_stream_action(device_id: str, action: str, request: Request, db: Session = Depends(get_db)):
-    if request.headers.get("origin") not in {"http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:8080"}:
+    if request.headers.get("origin") not in {"http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:8080", "http://127.0.0.1:8080"}:
         raise HTTPException(status_code=403, detail="Stream lifecycle actions require a trusted local dashboard origin")
     device = db.scalar(select(Device).where(Device.device_id == device_id.upper()))
     if device is None or camera_by_id(device_id) is None:

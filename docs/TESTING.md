@@ -41,11 +41,12 @@ The browser test verifies that all 12 HLS `<video>` elements decode frames and t
 
 ## Latest Results
 
-- Backend: 16 passed with `MEDIAMTX_BIN` and `FFMPEG_BIN` set.
+- Backend: 23 passed with `MEDIAMTX_BIN` and `FFMPEG_BIN` set, including network-manifest assignment, overlap, and custom-manifest checks.
 - RTSP: all 12 main paths decoded and authenticated; bad/anonymous/cross-camera/publisher auth failed as expected; compatibility alias, dimensions, changing camera-labeled frames, HLS proxy, offline and reconnection passed.
 - ONVIF: Device/Media/PTZ through independent Zeep, plus UDP Probe/Resolve parsed by the `WSDiscovery` package passed.
 - Frontend: 5 Vitest/jsdom tests passed.
 - Browser: 2 Playwright/Chromium E2E tests passed; all 12 video elements decoded RTSP-derived HLS and per-camera stop/reconnect worked.
 - TypeScript/Vite build passed; npm audit reported zero vulnerabilities.
 - MediaMTX generated config validation, Compose YAML parse, shell syntax, and `git diff --check` passed.
+- Desired topology validation passed for all five `10.10.x.x` segments; it verifies configuration only and does not provision Linux networking.
 - Docker Compose build/start, Docker multicast, VLC, and native Linux network integration were not run because Docker/Linux tooling is unavailable here.

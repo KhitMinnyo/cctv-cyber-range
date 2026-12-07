@@ -15,7 +15,7 @@ Base URL in Compose: `http://localhost:8000`. The OpenAPI document is served at 
 | POST | `/api/cameras/{device_id}/stream/stop` | Stop one camera's FFmpeg publisher through the authenticated internal publisher-control API |
 | POST | `/api/cameras/{device_id}/stream/start` | Start/reconnect one camera's FFmpeg publisher through the authenticated internal publisher-control API |
 
-Camera JSON includes `id`, `name`, `manufacturer`, `model`, `firmware`, `ip_address`, `mac_address`, `vlan`, `location`, `profile`, `status`, `recording`, `motion`, `stream_url`, canonical `rtsp_url`, `rtsp_compat_url`, `rtsp_username`, `rtsp_requires_auth`, `rtsp_status`, same-origin `hls_url`, `onvif_xaddr`, `onvif_status`, `stream_width`, `stream_height`, and `stream_fps`. No password or HLS authorization header is returned.
+Camera JSON includes `id`, `name`, `manufacturer`, `model`, `firmware`, `ip_address`, `mac_address`, `vlan`, `location`, `profile`, `status`, `recording`, `motion`, `stream_url`, canonical `rtsp_url`, `rtsp_compat_url`, `rtsp_username`, `rtsp_requires_auth`, `rtsp_status`, typed `stream_configuration` and `stream_status` objects, same-origin `hls_url`, `onvif_xaddr`, and `onvif_status`. No password or HLS authorization header is returned.
 
 `status`/`rtsp_status` values include `online`, `offline`, `unknown`, or `not_configured`. RTSP readiness comes from MediaMTX's Control API when `MEDIAMTX_API_URL` is configured; unknown is distinct from offline. In development without MediaMTX, DB status is used and MJPEG is explicitly synthetic.
 

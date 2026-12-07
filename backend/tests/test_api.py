@@ -59,6 +59,15 @@ def test_rtsp_url_uses_configured_public_base(monkeypatch):
     assert camera["stream_control_available"] is False
 
 
+def test_stream_control_requires_local_dashboard_origin(monkeypatch):
+    monkeypatch.delenv("STREAM_CONTROL_URL", raising=False)
+    with TestClient(app) as client:
+        rejected = client.post("/api/cameras/CAM-01/stream/stop")
+        unavailable = client.post("/api/cameras/CAM-01/stream/stop", headers={"Origin": "http://localhost:8080"})
+    assert rejected.status_code == 403
+    assert unavailable.status_code == 503
+
+
 def test_camera_feed_frame_is_valid_jpeg():
     frame = make_frame("CAM-01", "North entrance", 0)
     assert frame.startswith(b"\xff\xd8")

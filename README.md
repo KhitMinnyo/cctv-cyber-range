@@ -2,7 +2,7 @@
 
 An isolated training platform for CCTV security research. It includes a FastAPI/SQLite camera inventory, twelve configured stream identities, MediaMTX RTSP/HLS, a limited ONVIF service, and a React control-room dashboard.
 
-> **Current scope:** this is an application/protocol range, not yet a full network cyber range. Per-camera RTSP and a subset of ONVIF SOAP/WS-Discovery are implemented in compatibility mode. Camera IP/MAC/VLAN values remain metadata; independent interfaces, DHCP, routing, NVR, and Kali connectivity are not implemented. Compose multicast discovery and Docker deployment have not been verified on this host. See [development status](docs/DEVELOPMENT_STATUS.md).
+> **Current scope:** this is an application/protocol range, not yet a full network cyber range. Per-camera RTSP and a subset of ONVIF SOAP/WS-Discovery are implemented in compatibility mode. The `10.10.x.x` IP/MAC/VLAN inventory and `config/network.json` describe desired state only; independent interfaces, DHCP, routing, NVR, and Kali connectivity are not implemented. Compose multicast discovery and Docker deployment have not been verified on this host. See [development status](docs/DEVELOPMENT_STATUS.md).
 
 ## Quick start
 

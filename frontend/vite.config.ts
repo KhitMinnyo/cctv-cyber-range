@@ -5,5 +5,5 @@ export default defineConfig({
   plugins: [react()],
   server: { host: '127.0.0.1', proxy: { '/api': 'http://127.0.0.1:8000' } },
   preview: { host: '127.0.0.1' },
-  test: { environment: 'jsdom' },
+  test: { environment: 'jsdom', exclude: ['e2e/**', 'node_modules/**'] },
 })

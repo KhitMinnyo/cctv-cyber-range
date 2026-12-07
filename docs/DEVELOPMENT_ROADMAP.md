@@ -66,6 +66,7 @@ Do not persist passwords as plaintext. Existing `devices` data must remain reada
 
 ## Phase 3 — Full Linux Network Plane
 
+- [x] Record the requested management, camera, NVR, and attacker subnets in a desired-state manifest and validate camera IP/VLAN membership; this does not provision networking.
 - [ ] Architecture review and explicit owner approval for host-level network provisioning.
 - [ ] Dedicated Ubuntu VM implementation of namespaces, veth pairs, VLAN-aware bridge, gateways, DHCP/DNS, routing, and default-deny nftables.
 - [ ] Controller supports typed allowlisted operations, desired-state inspection, rollback, ownership tags, and idempotent cleanup.

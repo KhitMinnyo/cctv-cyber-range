@@ -1,6 +1,6 @@
 # Development Status
 
-Last updated: 2026-12-06
+Last updated: 2026-12-07
 
 ## Environment
 
@@ -21,6 +21,7 @@ Last updated: 2026-12-06
 - hls.js plays MediaMTX HLS from the same RTSP streams. FastAPI proxies playlists and segments and injects credentials server-side.
 - Separate ONVIF service supports WS-Discovery Probe/Resolve; Device/Media SOAP operations; WS-Security UsernameToken digest and Basic auth; stream profiles/URIs; PTZ simulation on configured cameras.
 - Compose definitions for one-shot MediaMTX config generation, MediaMTX, FFmpeg publisher, API, ONVIF, and frontend, with loopback-only published ports.
+- Desired network manifest for the requested five `10.10.x.x` segments; camera addresses and VLAN assignments are checked against it but remain unprovisioned metadata.
 - Alembic schema adoption, migration-safe SQLite startup, audit, and deployment/testing docs.
 
 ## Feature Truth Table
@@ -48,12 +49,13 @@ Last updated: 2026-12-06
 
 ## Verification Results
 
-- Backend full suite with `MEDIAMTX_BIN`/`FFMPEG_BIN`: 16 passed.
+- Backend full suite with `MEDIAMTX_BIN`/`FFMPEG_BIN`: 23 passed, including desired-network manifest validation.
 - RTSP integration: all 12 paths decoded with per-camera credentials; bad/anonymous/cross-camera and publisher auth rejected; camera frames/labels change; alias works; HLS playlist/segment proxied; one camera stopped and reconnected.
 - ONVIF: SOAP, WSSE auth/replay handling, Probe/Resolve, Device/Media/stream URI, and PTZ covered. Independent Zeep SOAP client and WSDiscovery parser tests passed.
 - Frontend: 5 Vitest/jsdom tests passed; TypeScript/Vite build passed; `npm audit` reported zero vulnerabilities.
 - Browser E2E: 2 Playwright/Chromium tests passed against native MediaMTX, FFmpeg, FastAPI and Vite. All 12 video elements decoded; camera stop/start control was verified in-browser.
 - Generated MediaMTX configuration validated; Compose YAML parsed; shell syntax and `git diff --check` passed.
+- Desired network manifest validation confirmed five non-overlapping segments and camera IP/VLAN membership; no Linux interfaces or routes were created.
 - Compose build/start, VLC, Docker multicast, and Linux network integration were not run.
 
 ## Next Phase

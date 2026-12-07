@@ -7,6 +7,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Optional
 
+from network_manifest import validate_camera_assignments
+
 
 def manifest_path() -> Path:
     configured = os.getenv("CAMERA_MANIFEST")
@@ -25,6 +27,7 @@ def load_cameras():
     paths = [camera["stream"]["path"] for camera in cameras]
     if len(set(ids)) != len(ids) or len(set(ips)) != len(ips) or len(set(macs)) != len(macs) or len(set(paths)) != len(paths):
         raise ValueError("Camera IDs, IPs, MACs and stream paths must be unique")
+    validate_camera_assignments(cameras)
     for camera in cameras:
         if not re.fullmatch(r"CAM-\d{2}", camera["device_id"]):
             raise ValueError(f"Invalid camera ID: {camera['device_id']}")
