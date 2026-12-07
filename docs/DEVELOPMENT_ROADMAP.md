@@ -37,7 +37,7 @@ This roadmap distinguishes the current compatibility application/protocol stack 
 
 These are sizing estimates, not benchmark results. Current Compose memory caps total about 1.9 GiB across six services. For the 12 FFmpeg publishers plus API/frontend and Docker overhead, plan at least 4 vCPU/8 GiB RAM for compatibility testing; profile before increasing stream settings. The current streams are 640x360@5 FPS except configured 800x450@6 FPS cameras. Per-camera encoders use one thread.
 
-Full Linux range planning target: 8 vCPU, 16 GiB RAM, and a dedicated 1 Gb/s isolated virtual network. NVR disk sizing must be selected with retention: at an assumed average 1 Mb/s per camera, 12 cameras produce approximately `12 * 1 Mb/s * 86400 / 8 = 129.6 GB/day` before filesystem/container overhead. The assumption must be replaced by measured bitrate once NVR recording exists.
+Full Linux range planning target: 8 vCPU, 16 GiB RAM, and a dedicated 1 Gb/s isolated virtual network. NVR disk sizing must be selected with retention: at an assumed average 1 Mb/s per camera, 12 cameras produce approximately `12 * 1 Mb/s * 86400 / 8 = 129.6 GB/day` before filesystem/container overhead. This is an estimate, not a measured bitrate; use observed segment sizes before setting production retention/quota.
 
 Current dependencies: Docker Engine/Compose v2 for deployment; MediaMTX for RTSP/HLS; FFmpeg for camera source publishers; Python/FastAPI/SQLAlchemy/Alembic/PyYAML/defusedxml; React/Vite/hls.js; ONVIF SOAP uses `defusedxml`; development interoperability tests use `onvif-zeep` and `WSDiscovery`. Full network implementation additionally requires a dedicated Ubuntu Linux VM, iproute2, nftables, dnsmasq, and explicit capability/cleanup review.
 
@@ -76,11 +76,14 @@ Do not persist passwords as plaintext. Existing `devices` data must remain reada
 
 ## Phase 4 — NVR
 
-- [ ] RTSP ingest for authorized configured paths.
-- [ ] Durable recording segments/index, retention quota, playback, search, and camera health.
-- [ ] Motion events only when backed by an implemented source/detector; do not report seed flags as detected events.
+- [x] Isolated recorder service with an independent FFmpeg process per active camera and persistent media/index volume.
+- [x] Continuous, scheduled, and decoded-frame motion-triggered recording for configured RTSP paths.
+- [x] Durable session index, startup recovery, retention deletion, storage quota enforcement, snapshots, playback/range proxy, search filters, and filesystem health.
+- [x] Dashboard recording state, policy/schedule controls, timeline/date selection, playback, snapshot viewer, and storage usage.
+- [x] Native MediaMTX/FFmpeg test records two simultaneous cameras, scales to all 12, decodes all outputs, and verifies schedule, motion, quota, retention, and restart recovery.
+- [ ] Docker Compose build/start and named-volume/container resource validation; blocked by missing Docker on the development host.
 
-**Acceptance:** record an actual RTSP stream, inspect media metadata, play it back, verify retention/delete behavior, and test restart persistence.
+**Acceptance:** native-process acceptance passes against generated RTSP sources. Docker container acceptance remains pending on a Docker-capable host; filesystem free-space reporting does not include physical SMART health.
 
 ## Phase 5 — Security Scenarios and Vulnerability Findings
 

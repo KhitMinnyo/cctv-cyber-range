@@ -1,0 +1,12 @@
+FROM python:3.12-slim
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg ca-certificates tzdata && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY app ./app
+RUN useradd --create-home --uid 10003 nvr && mkdir -p /recordings /app/config && chown -R nvr:nvr /recordings /app
+USER nvr
+ENV CAMERA_CONFIG_DIR=/app/config NVR_STORAGE_PATH=/recordings
+EXPOSE 8091
+CMD ["uvicorn", "app.nvr_service:app", "--host", "0.0.0.0", "--port", "8091"]

@@ -2,11 +2,11 @@
 
 An isolated training platform for CCTV security research. It includes a FastAPI/SQLite camera inventory, twelve configured stream identities, MediaMTX RTSP/HLS, a limited ONVIF service, and a React control-room dashboard.
 
-> **Current scope:** this is an application/protocol range, not yet a full network cyber range. Per-camera RTSP and a subset of ONVIF SOAP/WS-Discovery are implemented in compatibility mode. The `10.10.x.x` IP/MAC/VLAN inventory and `config/network.json` describe desired state only; independent interfaces, DHCP, routing, NVR, and Kali connectivity are not implemented. Compose multicast discovery and Docker deployment have not been verified on this host. See [development status](docs/DEVELOPMENT_STATUS.md).
+> **Current scope:** the application/protocol stack now includes an isolated FFmpeg NVR with persistent recordings, playback, retention, and storage limits. This is not yet a full network cyber range: the `10.10.x.x` IP/MAC/VLAN inventory and `config/network.json` describe desired state only; independent interfaces, DHCP, routing, and Kali connectivity are not implemented. Docker deployment and multicast behavior have not been verified on this host. See [development status](docs/DEVELOPMENT_STATUS.md).
 
 ## Quick start
 
-Requirements: Docker Engine with Compose v2 and OpenSSL. `scripts/install.sh` generates a private `.env` credential master on first setup. Dashboard/API/RTSP/HLS/ONVIF ports bind to `127.0.0.1`.
+Requirements: Docker Engine with Compose v2 and OpenSSL. `scripts/install.sh` generates a private `.env` credential master on first setup. Dashboard/API/RTSP/HLS/ONVIF ports bind to `127.0.0.1`; the NVR has no host-published control port and stores media in the persistent `nvr-data` volume.
 
 ```sh
 ./scripts/install.sh
@@ -23,7 +23,7 @@ For local development without Compose, install `backend/requirements-dev.txt`, r
 
 ## Host support
 
-macOS and Docker Desktop run the web/API/RTSP/HLS/ONVIF compatibility services. They cannot provide the host Linux namespaces, bridges, VLAN interfaces, ARP behavior, nftables, or host networking needed by the full range; Docker multicast behavior is also unverified. Full network emulation is targeted at a dedicated native Ubuntu Linux host/VM and is not implemented. Do not expose the services to untrusted networks.
+macOS and Docker Desktop can run the web/API/RTSP/HLS/ONVIF compatibility stack and the isolated NVR container, although Compose startup has not yet been validated on a Docker-capable host. They cannot provide the host Linux namespaces, bridges, VLAN interfaces, ARP behavior, nftables, or host networking needed by the full range; Docker multicast behavior is also unverified. Full network emulation is targeted at a dedicated native Ubuntu Linux host/VM and is not implemented. Do not expose the services to untrusted networks.
 
 ## Current features
 
@@ -35,6 +35,9 @@ macOS and Docker Desktop run the web/API/RTSP/HLS/ONVIF compatibility services. 
 - Camera offline simulation through `CAMERA_OFFLINE_IDS`; API and dashboard status read MediaMTX stream readiness.
 - ONVIF Device/Media SOAP operations, per-camera WS-Security credentials, PTZ simulation on capable profiles, and UDP WS-Discovery.
 - MediaMTX HLS browser playback sourced from the same streams.
+- Separate NVR service ingests configured RTSP paths with independent FFmpeg jobs, writes verified segmented MP4 files, and recovers its SQLite recording index after restart.
+- Continuous, timezone-aware scheduled, and decoded-frame motion-triggered policies; recording timeline/search, byte-range playback, RTSP snapshots, retention, storage quota enforcement, and filesystem health reporting.
+- NVR camera indicators report live recorder state rather than the inventory's recording policy flag.
 - Responsive dark dashboard with API polling, camera search, status/VLAN/recording/motion filters, grid/list views, offline indicators, and device details.
 - Compose services with persistent database, loopback-only port bindings, health checks, restart policies, and container memory limits.
 - Alembic-managed startup migration that adopts the existing unversioned Phase 1 device table without dropping camera records.
@@ -53,4 +56,4 @@ cd ../backend && python3 -m pytest -q
 
 The browser E2E suite requires the backend test dependencies, Playwright Chromium (`cd frontend && npx playwright install chromium`), and a local MediaMTX binary: `MEDIAMTX_BIN=/path/to/mediamtx npm run test:e2e` from `frontend/`.
 
-Architecture and next steps: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/DEVELOPMENT_ROADMAP.md](docs/DEVELOPMENT_ROADMAP.md), and [docs/DEPLOYMENT_MODES.md](docs/DEPLOYMENT_MODES.md). API/security contracts: [docs/API_SPECIFICATION.md](docs/API_SPECIFICATION.md) and [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md). Current verified state: [docs/DEVELOPMENT_STATUS.md](docs/DEVELOPMENT_STATUS.md) and [docs/TESTING.md](docs/TESTING.md).
+Architecture and next steps: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/DEVELOPMENT_ROADMAP.md](docs/DEVELOPMENT_ROADMAP.md), and [docs/DEPLOYMENT_MODES.md](docs/DEPLOYMENT_MODES.md). NVR design: [docs/NVR.md](docs/NVR.md). API/security contracts: [docs/API_SPECIFICATION.md](docs/API_SPECIFICATION.md) and [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md). Current verified state: [docs/DEVELOPMENT_STATUS.md](docs/DEVELOPMENT_STATUS.md) and [docs/TESTING.md](docs/TESTING.md).

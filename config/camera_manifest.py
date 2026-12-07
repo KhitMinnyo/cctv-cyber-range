@@ -66,3 +66,8 @@ def control_api_password(master: Optional[str] = None) -> str:
 def stream_control_password(master: Optional[str] = None) -> str:
     master = master or os.getenv("RTSP_CREDENTIAL_MASTER", "")
     return derive_password(master, "publisher-control", "api")
+
+
+def nvr_control_password(master: Optional[str] = None) -> str:
+    master = master or os.getenv("RTSP_CREDENTIAL_MASTER", "")
+    return derive_password(master, "nvr-control", "api")

@@ -2,7 +2,7 @@
 
 ## Mission and Scope Boundary
 
-The target is an authorized, isolated CCTV protocol and network training range. Architecture must distinguish runnable implementations from planned boundaries. The current checkout implements the control plane, manifest-driven RTSP/HLS streams, and an ONVIF compatibility subset. It does **not** yet create independent camera IP interfaces, a lab VLAN topology, an NVR, or training labs.
+The target is an authorized, isolated CCTV protocol and network training range. Architecture must distinguish runnable implementations from planned boundaries. The current checkout implements the control plane, manifest-driven RTSP/HLS streams, an ONVIF compatibility subset, and a separate persistent NVR service. It does **not** yet create independent camera IP interfaces, a lab VLAN topology, or training labs.
 
 ## Plane Diagram
 
@@ -11,10 +11,12 @@ Operator browser
   | HTTP (loopback)                  RTSP client / VLC / FFmpeg (loopback)
   v                                  v
 Nginx frontend ---> FastAPI API ---> MediaMTX <--- per-camera FFmpeg publishers
-                      |                 |               ^
-                      |                 +-- HLS ---------+--> API HLS proxy --> browser
-                      +--> SQLite
-                      +--> MediaMTX Control API (status)
+                       |                 |               ^
+                       |                 +-- HLS ---------+--> API HLS proxy --> browser
+                       +--> SQLite
+                       +--> MediaMTX Control API (status)
+                       +--> internal NVR API --> FFmpeg RTSP readers --> nvr-data volume
+                                                 +--> NVR SQLite recording index
 
 ONVIF client -- UDP WS-Discovery --> ONVIF service
      |                               |-- Device SOAP
@@ -31,10 +33,10 @@ Kali -- VLAN 30 -- router/firewall -- VLAN 10/20 -- camera/NVR namespaces
 |---|---|---|
 | Control | React/Vite/Nginx, FastAPI, SQLite/Alembic | Dashboard/API reports actual service status; future auth, audit, WebSocket, lab orchestration |
 | Device | `config/cameras.json` inventory/config | Current camera entries are configuration, not separate daemons or IP interfaces; future HTTP/HTTPS device endpoints and service identity |
-| Media | MediaMTX, one FFmpeg publisher process per configured camera, HLS proxy | Real RTSP/RTP and HLS paths from generated labeled/timestamped scenes; no camera footage, no per-camera L2 endpoint, no NVR ingest |
+| Media | MediaMTX, one FFmpeg publisher per camera, HLS proxy | Real generated RTSP/RTP and HLS; no camera footage or per-camera L2 endpoint |
 | ONVIF | Separate FastAPI/UDP service | SOAP Device/Media subset, WS-Discovery Probe/Resolve, selected PTZ simulations; no full WSDL/event/imaging/configuration support |
 | Network | Metadata-only addresses/VLANs in compatibility mode | Future dedicated Linux controller for namespaces/veth/bridges/VLAN/DHCP/DNS/routes/nftables |
-| NVR | Not implemented | Future RTSP ingestion, durable recording index/files, retention and playback |
+| NVR | Separate FFmpeg recorder service, SQLite index and persistent media volume | Continuous/scheduled/motion policies, verified MP4 sessions, playback, snapshots, retention/quota, restart recovery; Docker deployment still needs validation |
 | Security | Per-camera-derived protocol credentials; anonymous vulnerable RTSP opt-in | Future findings/scenario engine and authz; no user auth or isolation boundary in current app |
 | Labs | Not implemented | Future reproducible sessions, validation/scoring, reset, Kali integration |
 
@@ -43,6 +45,7 @@ Kali -- VLAN 30 -- router/firewall -- VLAN 10/20 -- camera/NVR namespaces
 - `stream-config`: one-shot generator that derives a MediaMTX configuration from the shared camera manifest and credential master.
 - `mediamtx`: RTSP TCP, HLS, and authenticated Control API. Only RTSP/HLS ports are published to host loopback; Control API is Compose-internal.
 - `stream-publisher`: supervises FFmpeg processes and can omit camera IDs configured in `CAMERA_OFFLINE_IDS`.
+- `nvr`: isolated FFmpeg capture workers, motion decoders, persistent recording index/media, retention and quota monitor; only the API's HMAC-authenticated internal requests are accepted and no host port is published.
 - `api`: database/inventory, health/status aggregation, HLS proxy, compatibility MJPEG endpoint; runs Alembic before seeding.
 - `onvif`: independent SOAP and UDP discovery service; checks MediaMTX readiness before advertising/responding for cameras.
 - `frontend`: static React app. HLS uses same-origin API proxy paths, keeping viewer credentials out of the browser/API response.
@@ -53,7 +56,8 @@ All compatibility-mode Compose services are on Compose's default network. This i
 
 - `config/cameras.json` is canonical for seeded static camera properties, per-camera stream path/source/resolution/FPS, security profile, and PTZ capability.
 - `config/camera_manifest.py` validates uniqueness/ranges and HMAC-derives separate publisher/viewer passwords from `RTSP_CREDENTIAL_MASTER`; the master is generated into ignored mode-600 `.env` by the installer.
-- SQLite `devices` preserves existing rows and runtime fields. Startup migration adopts the previous unversioned table without dropping data. Existing rows are not bulk-overwritten with new manifest fields; API/protocol static metadata uses the manifest, while recording/motion and fallback status remain DB values.
+- `recording_policies` and `recordings` are stored in the NVR's own persistent SQLite database. Only configured camera IDs/paths are ingestible; FFmpeg credentials are derived and are not stored in the recording index.
+- SQLite `devices` preserves existing rows and runtime fields. Startup migration adopts the previous unversioned table without dropping data. Existing rows are not bulk-overwritten with new manifest fields; `recording`/`motion` are inventory defaults, while `recording_state` and active policy come from the NVR service.
 - ONVIF PTZ simulation is process-local and resets when the ONVIF service restarts.
 - HLS URLs are same-origin API URLs. The API uses its private environment master to proxy authenticated MediaMTX playlist/segment requests and rewrites child URIs.
 

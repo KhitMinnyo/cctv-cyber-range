@@ -45,6 +45,33 @@ services:
       start_period: 20s
     restart: unless-stopped
     mem_limit: 512m
+  nvr:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.nvr
+    environment:
+      CAMERA_CONFIG_DIR: /app/config
+      RTSP_CREDENTIAL_MASTER: ${RTSP_CREDENTIAL_MASTER:?Run scripts/install.sh to initialize .env first}
+      RTSP_RECORD_BASE_URL: rtsp://mediamtx:8554
+      NVR_STORAGE_PATH: /recordings
+      NVR_MAX_STORAGE_BYTES: ${NVR_MAX_STORAGE_BYTES:-107374182400}
+      NVR_RETENTION_DAYS: ${NVR_RETENTION_DAYS:-14}
+      NVR_SEGMENT_SECONDS: ${NVR_SEGMENT_SECONDS:-60}
+      FFMPEG_BIN: /usr/bin/ffmpeg
+    volumes:
+      - ./config:/app/config:ro
+      - nvr-data:/recordings
+    depends_on:
+      stream-publisher:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8091/health')"]
+      interval: 15s
+      timeout: 4s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+    mem_limit: 1536m
   api:
     build: ./backend
     environment:
@@ -54,6 +81,7 @@ services:
       ENABLE_VULNERABLE_RTSP: ${ENABLE_VULNERABLE_RTSP:-false}
       MEDIAMTX_API_URL: http://mediamtx:9997
       STREAM_CONTROL_URL: http://stream-publisher:8090
+      NVR_SERVICE_URL: http://nvr:8091
       RTSP_PUBLIC_BASE_URL: rtsp://localhost:8554
       MEDIAMTX_HLS_URL: http://mediamtx:8888
       ONVIF_HEALTH_URL: http://onvif:8081/health
@@ -67,6 +95,8 @@ services:
       mediamtx:
         condition: service_started
       stream-publisher:
+        condition: service_healthy
+      nvr:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import json; from urllib.request import urlopen; status=json.load(urlopen('http://127.0.0.1:8000/api/health')); assert status['rtsp_control_api']=='available' and status['publisher_control_api']=='available'"]
@@ -116,3 +146,4 @@ services:
 volumes:
   range-data:
   media-config:
+  nvr-data:
