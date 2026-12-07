@@ -1,0 +1,97 @@
+# Development Roadmap
+
+This roadmap distinguishes the current compatibility application/protocol stack from the owner's full Linux network-range goal. A checkbox means source implementation and a relevant test exist; it does not imply Compose or Linux-host validation unless explicitly stated.
+
+## Phase 0 — Architecture and Contract Baseline
+
+- [x] Audit existing source, tests, Compose, migrations, docs, and environment.
+- [x] Document component planes, service boundaries, database/API contracts, network design, deployment modes, security boundaries, resource estimates, and dependencies.
+- [x] Record current vs. missing behavior without claiming a full network range.
+
+**Acceptance:** six requested planning docs exist; architecture diagrams and tables distinguish implemented, partial, not implemented, and environment-blocked behavior; test results cite executed commands.
+
+## Phase 1 — Compatibility Foundation
+
+- [x] FastAPI/SQLite inventory and Alembic startup migration.
+- [x] Adopt previous unversioned `devices` tables without dropping data.
+- [x] Responsive React dashboard, search/filter/layout, API polling, MJPEG development fallback.
+- [x] Loopback-only Compose mappings and reset/backup scripts.
+
+**Acceptance:** backend migration/API suite and frontend tests/build pass; no local user DB is used by pytest.
+
+## Phase 2A — Protocol Compatibility (Current)
+
+- [x] One canonical manifest drives 12 camera identities, stream settings, profiles, and PTZ support.
+- [x] MediaMTX RTSP with one publisher/path per camera and unique derived publisher/viewer credentials.
+- [x] Configurable pattern, resolution, FPS, per-camera source hue, and offline-camera selection.
+- [x] Vulnerable anonymous RTSP is opt-in; secure auth is default.
+- [x] RTSP control-plane status, API health/status separation, and browser HLS proxy from the same MediaMTX streams.
+- [x] ONVIF Device/Media SOAP subset, WS-Discovery Probe/Resolve, UsernameToken digest/Basic auth, and selected PTZ simulation.
+- [x] Native MediaMTX/FFmpeg integration, Zeep SOAP, and loopback WS-Discovery protocol tests.
+- [ ] Docker Compose build/start and Docker multicast interoperability; blocked by missing Docker on the current host.
+
+**Acceptance:** 12 RTSP paths become ready; client reads authenticate per camera; RTSP/HLS stream source settings match manifest; offline state propagates; authenticated HLS proxy returns playlist and segment; independent ONVIF client reads device/media/PTZ information; discovery replies contain device-specific XAddrs. Docker-specific acceptance is still pending.
+
+## Resource and Dependency Planning
+
+These are sizing estimates, not benchmark results. Current Compose memory caps total about 1.9 GiB across six services. For the 12 FFmpeg publishers plus API/frontend and Docker overhead, plan at least 4 vCPU/8 GiB RAM for compatibility testing; profile before increasing stream settings. The current streams are 640x360@5 FPS except configured 800x450@6 FPS cameras. Per-camera encoders use one thread.
+
+Full Linux range planning target: 8 vCPU, 16 GiB RAM, and a dedicated 1 Gb/s isolated virtual network. NVR disk sizing must be selected with retention: at an assumed average 1 Mb/s per camera, 12 cameras produce approximately `12 * 1 Mb/s * 86400 / 8 = 129.6 GB/day` before filesystem/container overhead. The assumption must be replaced by measured bitrate once NVR recording exists.
+
+Current dependencies: Docker Engine/Compose v2 for deployment; MediaMTX for RTSP/HLS; FFmpeg for camera source publishers; Python/FastAPI/SQLAlchemy/Alembic/PyYAML/defusedxml; React/Vite/hls.js; ONVIF SOAP uses `defusedxml`; development interoperability tests use `onvif-zeep` and `WSDiscovery`. Full network implementation additionally requires a dedicated Ubuntu Linux VM, iproute2, nftables, dnsmasq, and explicit capability/cleanup review.
+
+## Planned Data Model
+
+The database currently has only `devices`; stream/profile source configuration lives in `config/cameras.json` and passwords are derived from `.env`. Future models should be added through additive Alembic revisions with foreign keys/indexes:
+
+| Entity | Planned relationships / purpose |
+|---|---|
+| `users`, `roles`, `user_roles`, `audit_logs` | Authenticated control-plane access and auditable administration |
+| `camera_models`, `camera_profiles`, `devices` | Manufacturer/model/firmware and secure/vulnerable behavior profile |
+| `networks`, `vlans`, `network_interfaces`, `device_services` | Persisted desired/observed topology and open service configuration |
+| `streams`, `nvrs`, `recordings`, `motion_events` | Stream identity, NVR enrollment, actual recording metadata, retention and playback |
+| `vulnerabilities`, `device_vulnerabilities` | Findings/evidence/remediation linked to affected devices and services |
+| `labs`, `lab_instances`, `lab_progress`, `lab_results` | Reproducible exercises, scoring, state/reset, and learner progress |
+
+Do not persist passwords as plaintext. Existing `devices` data must remain readable across revisions; tests must cover upgrade/adoption and reset behavior using temporary databases.
+
+## Phase 2B — Compose and Device Service Validation
+
+- [ ] Run Compose on a Docker-capable host and verify generated config volume, container health, service dependency/restart behavior, persistent DB, and credential generation.
+- [ ] Verify RTSP with VLC/FFmpeg inside and outside Compose on loopback.
+- [ ] Verify ONVIF with independent clients inside Compose; confirm multicast limitations and document platform-specific discovery behavior.
+- [ ] Add camera HTTP/HTTPS management services only after selecting standards/profile behavior and credential policy.
+- [ ] Decide whether each camera needs a separate process/container or whether path-isolated MediaMTX plus ONVIF endpoints is sufficient for the compatibility deployment.
+
+## Phase 3 — Full Linux Network Plane
+
+- [ ] Architecture review and explicit owner approval for host-level network provisioning.
+- [ ] Dedicated Ubuntu VM implementation of namespaces, veth pairs, VLAN-aware bridge, gateways, DHCP/DNS, routing, and default-deny nftables.
+- [ ] Controller supports typed allowlisted operations, desired-state inspection, rollback, ownership tags, and idempotent cleanup.
+- [ ] Kali VM attachment and positive/negative connectivity tests.
+
+**Acceptance:** verify namespace/interface/IP/MAC assignments from Linux tools, DHCP/DNS/ARP behavior, intended routing, VLAN/firewall isolation, denied egress, Kali reachability, and cleanup restoration. Database rows or Compose network membership are not acceptable substitutes.
+
+## Phase 4 — NVR
+
+- [ ] RTSP ingest for authorized configured paths.
+- [ ] Durable recording segments/index, retention quota, playback, search, and camera health.
+- [ ] Motion events only when backed by an implemented source/detector; do not report seed flags as detected events.
+
+**Acceptance:** record an actual RTSP stream, inspect media metadata, play it back, verify retention/delete behavior, and test restart persistence.
+
+## Phase 5 — Security Scenarios and Vulnerability Findings
+
+- [ ] Scenario-driven profile activation with explicit enable/disable state, cleanup, and safe defaults.
+- [ ] Findings backed by protocol evidence, affected service/device, severity, remediation, and lab reference.
+- [ ] No unsupported CVE labels; use synthetic behaviors unless exact CVE behavior/version is verified.
+
+**Acceptance:** vulnerable services are unreachable unless a lab is active, only inside the range, and reset returns to secure/default state. Validate finding evidence with non-destructive protocol tests.
+
+## Phase 6 — Labs and Operations
+
+- [ ] Lab/session/scoring schema and reproducible definitions.
+- [ ] Per-lab isolated target setup, Kali connectivity, evidence validation, hints, score, reset, and audit events.
+- [ ] Backup/restore, cleanup, user auth, audit policy, and resource quotas.
+
+**Acceptance:** learner completes tasks using real tools from the isolated Kali segment; result is validated from service/network evidence; reset restores the starting state.

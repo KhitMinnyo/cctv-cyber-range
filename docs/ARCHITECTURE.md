@@ -1,19 +1,79 @@
-# Architecture
+# CCTV Cyber Range Architecture
 
-## Current Compatibility Architecture
+## Mission and Scope Boundary
 
-- `frontend/`: Vite, React, TypeScript and Tailwind-based responsive console.
-- `backend/app/`: FastAPI endpoints, SQLAlchemy persistence, inventory seeding, and generated MJPEG source.
-- `streaming/`: MediaMTX RTSP server configuration and a supervised FFmpeg publisher that emits an H.264 test-pattern stream for each camera path.
-- `config/cameras.json`: canonical camera/stream/PTZ configuration; `config/camera_manifest.py` validates IDs/addresses/paths and derives unique credentials from a local master key.
-- `backend/app/onvif_service.py`: isolated ONVIF SOAP and UDP WS-Discovery service, deployed separately from the public dashboard API.
-- `backend/migrations/`: Alembic baseline for the initial device table.
-- `docker-compose.yml`: config generator, MediaMTX, publisher, API, ONVIF, frontend, and persistent SQLite/media-config volumes. Published host ports bind to loopback.
+The target is an authorized, isolated CCTV protocol and network training range. Architecture must distinguish runnable implementations from planned boundaries. The current checkout implements the control plane, manifest-driven RTSP/HLS streams, and an ONVIF compatibility subset. It does **not** yet create independent camera IP interfaces, a lab VLAN topology, an NVR, or training labs.
 
-The frontend reads the API over `/api`. In Compose mode hls.js plays authenticated HLS remuxed from the MediaMTX RTSP path; synthetic MJPEG is a development fallback only when RTSP is not configured. RTSP sources are camera-specific FFmpeg test patterns, not camera footage. ONVIF SOAP and UDP WS-Discovery run in a separate ASGI service.
+## Plane Diagram
 
-Application startup runs Alembic upgrades before seeding. The initial revision adopts an existing Phase 1 `devices` table after validating its required columns, so migration does not recreate the table or discard seeded rows. Backend tests use a separate temporary SQLite database. The camera manifest drives the seed, RTSP paths/auth/publisher settings, and ONVIF metadata. Frontend HLS playback uses a same-origin API proxy that injects per-camera credentials server-side; status comes from MediaMTX readiness when configured.
+```text
+Operator browser
+  | HTTP (loopback)                  RTSP client / VLC / FFmpeg (loopback)
+  v                                  v
+Nginx frontend ---> FastAPI API ---> MediaMTX <--- per-camera FFmpeg publishers
+                      |                 |               ^
+                      |                 +-- HLS ---------+--> API HLS proxy --> browser
+                      +--> SQLite
+                      +--> MediaMTX Control API (status)
 
-## Planned modules
+ONVIF client -- UDP WS-Discovery --> ONVIF service
+     |                               |-- Device SOAP
+     +-------------------------------|-- Media/PTZ SOAP
+                                     +-- manifest + RTSP readiness
 
-Independent-IP camera interfaces, camera HTTP management, NVR, network controller, vulnerability and lab engines, and event/audit managers remain future milestones. Keep host networking operations outside the public API; a future controller must use typed, allowlisted operations and run in an isolated Linux environment.
+Future isolated Ubuntu range:
+Kali -- VLAN 30 -- router/firewall -- VLAN 10/20 -- camera/NVR namespaces
+```
+
+## Planes and Responsibilities
+
+| Plane | Current implementation | Boundary / future responsibility |
+|---|---|---|
+| Control | React/Vite/Nginx, FastAPI, SQLite/Alembic | Dashboard/API reports actual service status; future auth, audit, WebSocket, lab orchestration |
+| Device | `config/cameras.json` inventory/config | Current camera entries are configuration, not separate daemons or IP interfaces; future HTTP/HTTPS device endpoints and service identity |
+| Media | MediaMTX, one FFmpeg publisher process per configured camera, HLS proxy | Real RTSP/RTP and HLS paths; no camera footage, no per-camera L2 endpoint, no NVR ingest |
+| ONVIF | Separate FastAPI/UDP service | SOAP Device/Media subset, WS-Discovery Probe/Resolve, selected PTZ simulations; no full WSDL/event/imaging/configuration support |
+| Network | Metadata-only addresses/VLANs in compatibility mode | Future dedicated Linux controller for namespaces/veth/bridges/VLAN/DHCP/DNS/routes/nftables |
+| NVR | Not implemented | Future RTSP ingestion, durable recording index/files, retention and playback |
+| Security | Per-camera-derived protocol credentials; anonymous vulnerable RTSP opt-in | Future findings/scenario engine and authz; no user auth or isolation boundary in current app |
+| Labs | Not implemented | Future reproducible sessions, validation/scoring, reset, Kali integration |
+
+## Current Service Boundaries
+
+- `stream-config`: one-shot generator that derives a MediaMTX configuration from the shared camera manifest and credential master.
+- `mediamtx`: RTSP TCP, HLS, and authenticated Control API. Only RTSP/HLS ports are published to host loopback; Control API is Compose-internal.
+- `stream-publisher`: supervises FFmpeg processes and can omit camera IDs configured in `CAMERA_OFFLINE_IDS`.
+- `api`: database/inventory, health/status aggregation, HLS proxy, compatibility MJPEG endpoint; runs Alembic before seeding.
+- `onvif`: independent SOAP and UDP discovery service; checks MediaMTX readiness before advertising/responding for cameras.
+- `frontend`: static React app. HLS uses same-origin API proxy paths, keeping viewer credentials out of the browser/API response.
+
+All compatibility-mode Compose services are on Compose's default network. This is **not** a substitute for explicit VLAN segmentation or an isolation boundary. The API does not have a Docker socket or arbitrary command execution capability.
+
+## Configuration and Data Ownership
+
+- `config/cameras.json` is canonical for seeded static camera properties, per-camera stream path/source/resolution/FPS, security profile, and PTZ capability.
+- `config/camera_manifest.py` validates uniqueness/ranges and HMAC-derives separate publisher/viewer passwords from `RTSP_CREDENTIAL_MASTER`; the master is generated into ignored mode-600 `.env` by the installer.
+- SQLite `devices` preserves existing rows and runtime fields. Startup migration adopts the previous unversioned table without dropping data. Existing rows are not bulk-overwritten with new manifest fields; API/protocol static metadata uses the manifest, while recording/motion and fallback status remain DB values.
+- ONVIF PTZ simulation is process-local and resets when the ONVIF service restarts.
+- HLS URLs are same-origin API URLs. The API uses its private environment master to proxy authenticated MediaMTX playlist/segment requests and rewrites child URIs.
+
+## State Semantics
+
+- API process health, RTSP Control API reachability, aggregate RTSP path state, per-camera RTSP readiness, and ONVIF discovery listener readiness are separate values.
+- `online`/`offline` for a camera in configured range mode reflects MediaMTX path readiness. `unknown` means status could not be read. In development without MediaMTX, RTSP is `not_configured` and synthetic MJPEG is only a compatibility fallback.
+- `active_labs` and `security_findings` are `null`, not fake zeroes, until those systems exist.
+
+## Data Flow and Exposed Listeners
+
+| Listener | Host binding | Consumer |
+|---|---|---|
+| Frontend HTTP 8080 | `127.0.0.1` | Browser |
+| API HTTP 8000 | `127.0.0.1` | Frontend/operator |
+| RTSP TCP 8554 | `127.0.0.1` | Local RTSP clients |
+| HLS HTTP 8888 | `127.0.0.1` | Diagnostics; dashboard uses API proxy |
+| ONVIF SOAP HTTP 8081 | `127.0.0.1` | Local ONVIF client |
+| WS-Discovery UDP 3702 | `127.0.0.1` port publication | Local discovery clients; Docker multicast is unverified |
+
+## Target Full-Range Boundary
+
+The full Linux range is a dedicated Ubuntu VM, not macOS Docker Desktop. A future Network Controller is a separate, narrowly scoped privileged boundary; the web API submits validated declarative intent, never shell commands. The controller creates/owns namespace, veth, bridge, VLAN, DHCP/DNS, routing and firewall state, and must support inspect/cleanup/restore. Host egress and host management access are denied by default. See [NETWORK_DESIGN.md](NETWORK_DESIGN.md) and [SECURITY_MODEL.md](SECURITY_MODEL.md).

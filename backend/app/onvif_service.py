@@ -101,8 +101,6 @@ def _authorized(camera, root, request):
     if user is None or supplied is None or user.text != username:
         return False
     password_type = supplied.attrib.get("Type", "")
-    if password_type.endswith("#PasswordText"):
-        return hmac.compare_digest(supplied.text or "", password)
     if not password_type.endswith("#PasswordDigest") or nonce is None or created is None or not nonce.text or not created.text:
         return False
     try:

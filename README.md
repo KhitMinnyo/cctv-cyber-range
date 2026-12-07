@@ -48,4 +48,4 @@ cd ../frontend && npm install && npm test && npm run build
 cd ../backend && python3 -m pytest -q
 ```
 
-Status and limitations: [docs/DEVELOPMENT_STATUS.md](docs/DEVELOPMENT_STATUS.md). Audit: [docs/DEVELOPMENT_AUDIT.md](docs/DEVELOPMENT_AUDIT.md). Setup details: [docs/INSTALLATION.md](docs/INSTALLATION.md).
+Architecture and next steps: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/DEVELOPMENT_ROADMAP.md](docs/DEVELOPMENT_ROADMAP.md), and [docs/DEPLOYMENT_MODES.md](docs/DEPLOYMENT_MODES.md). API/security contracts: [docs/API_SPECIFICATION.md](docs/API_SPECIFICATION.md) and [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md). Current verified state: [docs/DEVELOPMENT_STATUS.md](docs/DEVELOPMENT_STATUS.md) and [docs/TESTING.md](docs/TESTING.md).

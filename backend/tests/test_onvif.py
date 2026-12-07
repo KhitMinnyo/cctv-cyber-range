@@ -89,6 +89,10 @@ def test_ptz_simulation_and_authentication(monkeypatch):
         assert supported.status_code == 200
         response = client.post("/CAM-02/onvif/device_service", content=f"<s:Envelope xmlns:s='{SOAP}'><s:Body><tds:GetDeviceInformation xmlns:tds='{DEVICE}'/></s:Body></s:Envelope>")
         assert response.status_code == 401
+        camera = camera_by_id("CAM-02")
+        password_text = f"<s:Envelope xmlns:s='{SOAP}' xmlns:wsse='{WSSE}' xmlns:tds='{DEVICE}'><s:Header><wsse:Security><wsse:UsernameToken><wsse:Username>{camera_username(camera)}</wsse:Username><wsse:Password Type='{WSSE}#PasswordText'>{camera_password(camera, master=MASTER)}</wsse:Password></wsse:UsernameToken></wsse:Security></s:Header><s:Body><tds:GetDeviceInformation/></s:Body></s:Envelope>"
+        rejected_password_text = client.post("/CAM-02/onvif/device_service", content=password_text)
+        assert rejected_password_text.status_code == 401
 
 
 def test_onvif_device_returns_unavailable_when_rtsp_camera_is_offline(monkeypatch):
@@ -187,7 +191,7 @@ def test_independent_onvif_zeep_client_reads_device_media_and_ptz():
 
         def create_service(name, xaddr):
             definition = SERVICES[name]
-            return ONVIFService(xaddr, username, password, str(wsdl_dir / definition["wsdl"]), False, False, binding_name=f"{{{definition['ns']}}}{definition['binding']}")
+            return ONVIFService(xaddr, username, password, str(wsdl_dir / definition["wsdl"]), True, False, binding_name=f"{{{definition['ns']}}}{definition['binding']}")
 
         device = create_service("devicemgmt", f"http://127.0.0.1:{port}/CAM-02/onvif/device_service")
         info = device.GetDeviceInformation()
