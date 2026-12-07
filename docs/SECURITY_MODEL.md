@@ -14,6 +14,7 @@
 | Host -> published application ports | Compose binds web/API/RTSP/HLS/ONVIF to loopback | Docker runtime unverified; local API has no user authentication |
 | Browser -> HLS/media | HLS path is proxied through API; API derives viewer auth server-side | API is unauthenticated; loopback-only binding is mandatory |
 | Publisher -> MediaMTX | Unique per-camera publisher credentials and path ACLs | RTSP is not encrypted; local bridge/host exposure is limited by compatibility deployment only |
+| API -> publisher lifecycle control | HMAC-derived bearer token, internal Compose listener, per-camera start/stop allowlist, trusted dashboard-Origin check | Main API has no user auth; any local host process can use the loopback API |
 | Viewer -> RTSP/ONVIF | Unique per-camera viewer identities; WS-Security digest or Basic accepted by ONVIF | Basic/RTSP/ONVIF use HTTP/TCP without TLS; intended only for isolated training use |
 | Vulnerable profile -> lab | Anonymous reads disabled by default; explicit `ENABLE_VULNERABLE_RTSP=true` required | No lab engine yet; environment flag is operator-wide, not per-lab authorization |
 | Control API -> Linux networking | Main FastAPI has no Docker socket, no `CAP_NET_ADMIN`, and no arbitrary command API | Network controller is not implemented |

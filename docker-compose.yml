@@ -31,11 +31,18 @@ services:
       CAMERA_CONFIG_DIR: /app/config
       RTSP_CREDENTIAL_MASTER: ${RTSP_CREDENTIAL_MASTER:?Run scripts/install.sh to initialize .env first}
       CAMERA_OFFLINE_IDS: ${CAMERA_OFFLINE_IDS:-}
+      STREAM_CONTROL_PORT: "8090"
     volumes:
       - ./config:/app/config:ro
     depends_on:
       mediamtx:
         condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8090/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 20s
     restart: unless-stopped
     mem_limit: 512m
   api:
@@ -46,6 +53,7 @@ services:
       RTSP_CREDENTIAL_MASTER: ${RTSP_CREDENTIAL_MASTER:?Run scripts/install.sh to initialize .env first}
       ENABLE_VULNERABLE_RTSP: ${ENABLE_VULNERABLE_RTSP:-false}
       MEDIAMTX_API_URL: http://mediamtx:9997
+      STREAM_CONTROL_URL: http://stream-publisher:8090
       RTSP_PUBLIC_BASE_URL: rtsp://localhost:8554
       MEDIAMTX_HLS_URL: http://mediamtx:8888
       ONVIF_HEALTH_URL: http://onvif:8081/health
@@ -59,9 +67,9 @@ services:
       mediamtx:
         condition: service_started
       stream-publisher:
-        condition: service_started
+        condition: service_healthy
     healthcheck:
-      test: ["CMD", "python", "-c", "import json; from urllib.request import urlopen; status=json.load(urlopen('http://127.0.0.1:8000/api/health')); assert status['rtsp_control_api']=='available'"]
+      test: ["CMD", "python", "-c", "import json; from urllib.request import urlopen; status=json.load(urlopen('http://127.0.0.1:8000/api/health')); assert status['rtsp_control_api']=='available' and status['publisher_control_api']=='available'"]
       interval: 20s
       timeout: 4s
       retries: 3

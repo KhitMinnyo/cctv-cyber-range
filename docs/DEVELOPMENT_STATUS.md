@@ -16,6 +16,7 @@ Last updated: 2026-12-06
 - Canonical `config/cameras.json` drives camera seed metadata, per-camera RTSP paths, synthetic source hue, resolution/FPS, profile, and PTZ capability.
 - Twelve actual RTSP H.264 streams via MediaMTX; per-camera/purpose usernames/passwords are HMAC-derived from a random local master key.
 - Offline simulation via `CAMERA_OFFLINE_IDS`; MediaMTX readiness drives API, overview, camera and ONVIF online state.
+- Per-camera authenticated start/stop through an internal publisher-control listener; that control port is not published to the host, accepts only fixed allowlisted actions, and API writes require a trusted dashboard Origin.
 - Vulnerable anonymous RTSP access is off by default; `ENABLE_VULNERABLE_RTSP=true` explicitly opts in for vulnerable-profile paths.
 - hls.js plays MediaMTX HLS from the same RTSP streams. FastAPI proxies playlists and segments and injects credentials server-side.
 - Separate ONVIF service supports WS-Discovery Probe/Resolve; Device/Media SOAP operations; WS-Security UsernameToken digest and Basic auth; stream profiles/URIs; PTZ simulation on configured cameras.
@@ -27,10 +28,10 @@ Last updated: 2026-12-06
 | Feature | State |
 |---|---|
 | 12 camera IDs, model/profile/stream manifest | Implemented and tested |
-| RTSP DESCRIBE/SETUP/PLAY and unique camera credentials | Implemented; native MediaMTX + FFmpeg interoperability-tested |
-| Per-camera source, resolution, FPS | Implemented; decoded frame dimensions tested |
-| Camera offline status/simulation | Implemented; 11-online/1-offline integration tested |
-| Browser RTSP-derived playback | Implemented using authenticated MediaMTX HLS through API proxy; HLS playlist/segment verified. No real browser/Playwright test. |
+| RTSP DESCRIBE/SETUP/PLAY and unique camera credentials | Implemented; all 12 main paths and camera01 alias read with native FFmpeg |
+| Per-camera scene, label/timestamp, resolution, FPS | Implemented; camera-distinct/changing decoded frames and dimensions tested |
+| Camera offline/shutdown/reconnect | Implemented via environment simulation and individual API controls; one camera stop/start while other 11 stay online is integration-tested |
+| Browser RTSP-derived playback | Implemented using authenticated MediaMTX HLS through API proxy; Chromium Playwright test decodes all 12 streams |
 | ONVIF WS-Discovery Probe/Resolve | Implemented; real loopback UDP packets tested and parsed with `WSDiscovery` package |
 | ONVIF Device/Media, capabilities, stream URI, auth | Implemented subset; independently tested using `onvif-zeep`/Zeep |
 | PTZ simulation | Implemented for CAM-02/06/11; Zeep GetNodes/Configurations/Move/Status tested |
@@ -43,14 +44,15 @@ Last updated: 2026-12-06
 | User auth, audit/event storage, WebSockets | Not implemented |
 | Docker Compose image build/start | Config authored; not run because Docker is unavailable |
 | Docker Desktop multicast | Not verified; UDP mapping does not guarantee multicast traversal |
-| Playwright | Not implemented; current UI tests use Vitest/jsdom |
+| Playwright browser integration | Implemented for RTSP HLS playback and per-camera stream controls; Docker-hosted E2E remains untested |
 
 ## Verification Results
 
-- Backend full suite with `MEDIAMTX_BIN`/`FFMPEG_BIN`: 15 passed.
-- RTSP integration: all 12 unique paths/auth identities ready; FFmpeg playback and dimensions verified; HLS playlist/segment proxied; one offline camera transitioned to offline status.
+- Backend full suite with `MEDIAMTX_BIN`/`FFMPEG_BIN`: 16 passed.
+- RTSP integration: all 12 paths decoded with per-camera credentials; bad/anonymous/cross-camera and publisher auth rejected; camera frames/labels change; alias works; HLS playlist/segment proxied; one camera stopped and reconnected.
 - ONVIF: SOAP, WSSE auth/replay handling, Probe/Resolve, Device/Media/stream URI, and PTZ covered. Independent Zeep SOAP client and WSDiscovery parser tests passed.
-- Frontend: 4 Vitest/jsdom tests passed; TypeScript/Vite build passed; `npm audit` reported zero vulnerabilities.
+- Frontend: 5 Vitest/jsdom tests passed; TypeScript/Vite build passed; `npm audit` reported zero vulnerabilities.
+- Browser E2E: 2 Playwright/Chromium tests passed against native MediaMTX, FFmpeg, FastAPI and Vite. All 12 video elements decoded; camera stop/start control was verified in-browser.
 - Generated MediaMTX configuration validated; Compose YAML parsed; shell syntax and `git diff --check` passed.
 - Compose build/start, VLC, Docker multicast, and Linux network integration were not run.
 

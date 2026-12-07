@@ -17,6 +17,8 @@ Open <http://localhost:8080>. API documentation is at <http://localhost:8000/doc
 
 Use `scripts/show-camera-credentials.py CAM-03` to display a camera's unique RTSP/ONVIF viewer credentials locally. The dashboard plays the MediaMTX HLS rendition of the same FFmpeg-published RTSP stream in browsers with Media Source support. Vulnerable anonymous RTSP reads are disabled by default; set `ENABLE_VULNERABLE_RTSP=true` in the private `.env` only for an explicitly isolated exercise.
 
+Open camera details to stop or restart that camera's FFmpeg publisher independently; other camera streams remain active. This action is available only when the internal publisher-control service is healthy.
+
 For local development without Compose, install `backend/requirements-dev.txt`, run the API with `make dev-api`, and install frontend dependencies with `npm install` in `frontend/` followed by `npm run dev`. The Vite server proxies `/api` to port 8000.
 
 ## Host support
@@ -28,7 +30,7 @@ macOS and Docker Desktop run the web/API/RTSP/HLS/ONVIF compatibility services. 
 - Seeded twelve-camera SQLite inventory, including unique lab IP/MAC identities across VLAN 10 and 20.
 - Camera list/detail/overview and health API endpoints.
 - Per-camera animated synthetic MJPEG streams with live timestamps and unique camera overlays.
-- Twelve actual RTSP/H.264 test-pattern streams with unique per-camera authentication; optional anonymous vulnerable-profile reads are disabled by default.
+- Twelve actual RTSP/H.264 generated CCTV scenes with camera labels/timestamps and unique per-camera authentication; optional anonymous vulnerable-profile reads are disabled by default.
 - Per-camera unique RTSP publisher/viewer usernames and passwords derived from a local master key; resolution/FPS/source/path/PTZ capabilities come from `config/cameras.json`.
 - Camera offline simulation through `CAMERA_OFFLINE_IDS`; API and dashboard status read MediaMTX stream readiness.
 - ONVIF Device/Media SOAP operations, per-camera WS-Security credentials, PTZ simulation on capable profiles, and UDP WS-Discovery.
@@ -37,8 +39,9 @@ macOS and Docker Desktop run the web/API/RTSP/HLS/ONVIF compatibility services. 
 - Compose services with persistent database, loopback-only port bindings, health checks, restart policies, and container memory limits.
 - Alembic-managed startup migration that adopts the existing unversioned Phase 1 device table without dropping camera records.
 - Isolated backend API/migration tests and frontend interaction tests.
+- Native-process Playwright/Chromium E2E tests verify that all twelve RTSP-derived browser feeds decode and per-camera dashboard stop/reconnect works.
 
-Compose RTSP paths are `rtsp://localhost:8554/cam-01/stream1` through `cam-12/stream1`. Sources are generated per-camera test patterns, not recorded camera footage. Each camera has unique credentials; discover them with the local helper above. ONVIF Device service URLs are returned in camera details. The UDP discovery service listens on port 3702, but Docker Desktop multicast behavior is unverified. Compose path identities do not create per-camera IP interfaces.
+Compose RTSP paths are `rtsp://localhost:8554/cam-01/stream1` through `cam-12/stream1`; aliases `camera01/stream1` through `camera12/stream1` preserve the requested IDs. Sources are generated per-camera hallway scenes with moving elements, labels, and timestamps, not recorded footage. Each camera has unique credentials; discover them with the local helper above. ONVIF Device service URLs are returned in camera details. The UDP discovery service listens on port 3702, but Docker Desktop multicast behavior is unverified. Compose path identities do not create per-camera IP interfaces.
 
 ## Development
 
@@ -47,5 +50,7 @@ cd backend && python3 -m pip install -r requirements-dev.txt
 cd ../frontend && npm install && npm test && npm run build
 cd ../backend && python3 -m pytest -q
 ```
+
+The browser E2E suite requires the backend test dependencies, Playwright Chromium (`cd frontend && npx playwright install chromium`), and a local MediaMTX binary: `MEDIAMTX_BIN=/path/to/mediamtx npm run test:e2e` from `frontend/`.
 
 Architecture and next steps: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/DEVELOPMENT_ROADMAP.md](docs/DEVELOPMENT_ROADMAP.md), and [docs/DEPLOYMENT_MODES.md](docs/DEPLOYMENT_MODES.md). API/security contracts: [docs/API_SPECIFICATION.md](docs/API_SPECIFICATION.md) and [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md). Current verified state: [docs/DEVELOPMENT_STATUS.md](docs/DEVELOPMENT_STATUS.md) and [docs/TESTING.md](docs/TESTING.md).

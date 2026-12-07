@@ -24,13 +24,14 @@ This roadmap distinguishes the current compatibility application/protocol stack 
 - [x] One canonical manifest drives 12 camera identities, stream settings, profiles, and PTZ support.
 - [x] MediaMTX RTSP with one publisher/path per camera and unique derived publisher/viewer credentials.
 - [x] Configurable pattern, resolution, FPS, per-camera source hue, and offline-camera selection.
+- [x] Authenticated per-camera publisher start/stop through a private internal control listener; only fixed allowlisted actions are accepted.
 - [x] Vulnerable anonymous RTSP is opt-in; secure auth is default.
 - [x] RTSP control-plane status, API health/status separation, and browser HLS proxy from the same MediaMTX streams.
 - [x] ONVIF Device/Media SOAP subset, WS-Discovery Probe/Resolve, UsernameToken digest/Basic auth, and selected PTZ simulation.
 - [x] Native MediaMTX/FFmpeg integration, Zeep SOAP, and loopback WS-Discovery protocol tests.
 - [ ] Docker Compose build/start and Docker multicast interoperability; blocked by missing Docker on the current host.
 
-**Acceptance:** 12 RTSP paths become ready; client reads authenticate per camera; RTSP/HLS stream source settings match manifest; offline state propagates; authenticated HLS proxy returns playlist and segment; independent ONVIF client reads device/media/PTZ information; discovery replies contain device-specific XAddrs. Docker-specific acceptance is still pending.
+**Acceptance:** all 12 main RTSP paths decode in FFmpeg and Chromium; client reads authenticate per camera; stream settings and labeled/timestamped frames match the manifest; the `camera01`..`camera12` aliases are configured; one camera stops/restarts from the dashboard while 11 peers stay online; HLS proxy returns playlist/segment; an independent ONVIF client reads Device/Media/PTZ information; discovery replies contain device-specific XAddrs. Native tests pass; Docker-specific acceptance remains pending.
 
 ## Resource and Dependency Planning
 

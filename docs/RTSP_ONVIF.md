@@ -10,6 +10,8 @@ rtsp://localhost:8554/cam-01/stream1
 rtsp://localhost:8554/cam-12/stream1
 ```
 
+Compatibility aliases `camera01/stream1` through `camera12/stream1` are also configured, while the existing `cam-01` path format is retained.
+
 Each camera has a distinct publisher username, viewer username, and password. Passwords are HMAC-derived from `RTSP_CREDENTIAL_MASTER`, which `scripts/install.sh` creates in a mode-600 `.env`. View credentials locally with:
 
 ```sh
@@ -46,7 +48,7 @@ WSDL retrieval, event services, imaging, configuration writes, firmware manageme
 
 ## Verification
 
-- MediaMTX v1.22.1 native binary and FFmpeg tested all 12 RTSP paths, unique viewer credentials, HLS playlist/segment proxying, configured frame dimensions, and offline simulation.
+- MediaMTX v1.22.1 native binary and FFmpeg tested playback of all 12 RTSP paths, unique viewer credentials, `camera01` alias, camera-specific frames/timestamps, configured dimensions, and offline/reconnect behavior.
 - The same integration test fetched an authenticated MediaMTX playlist and segment through the API proxy.
 - ONVIF SOAP tests cover device information, capabilities, profiles, stream URI, authentication rejection, and PTZ capability boundaries.
 - The `onvif-zeep` client library independently calls Device, Media, and PTZ operations over loopback HTTP. The `WSDiscovery` package parser independently parses actual UDP Probe response packets containing all 12 XAddrs.

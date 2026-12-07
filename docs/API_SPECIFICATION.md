@@ -12,8 +12,10 @@ Base URL in Compose: `http://localhost:8000`. The OpenAPI document is served at 
 | GET | `/api/cameras/{device_id}` | Same fields for a case-insensitive camera ID |
 | GET | `/api/cameras/{device_id}/mjpeg` | Synthetic multipart MJPEG compatibility fallback; not RTSP media |
 | GET | `/api/cameras/{device_id}/hls/{resource:path}` | Authenticated MediaMTX HLS proxy. Validates camera/path, injects per-camera Basic auth upstream, rewrites nested playlist references and forwards MediaMTX session query values |
+| POST | `/api/cameras/{device_id}/stream/stop` | Stop one camera's FFmpeg publisher through the authenticated internal publisher-control API |
+| POST | `/api/cameras/{device_id}/stream/start` | Start/reconnect one camera's FFmpeg publisher through the authenticated internal publisher-control API |
 
-Camera JSON includes `id`, `name`, `manufacturer`, `model`, `firmware`, `ip_address`, `mac_address`, `vlan`, `location`, `profile`, `status`, `recording`, `motion`, `stream_url`, `rtsp_url`, `rtsp_username`, `rtsp_requires_auth`, `rtsp_status`, `hls_url`, `onvif_xaddr`, `onvif_status`, `stream_width`, `stream_height`, and `stream_fps`. No password or HLS authorization header is returned.
+Camera JSON includes `id`, `name`, `manufacturer`, `model`, `firmware`, `ip_address`, `mac_address`, `vlan`, `location`, `profile`, `status`, `recording`, `motion`, `stream_url`, canonical `rtsp_url`, `rtsp_compat_url`, `rtsp_username`, `rtsp_requires_auth`, `rtsp_status`, same-origin `hls_url`, `onvif_xaddr`, `onvif_status`, `stream_width`, `stream_height`, and `stream_fps`. No password or HLS authorization header is returned.
 
 `status`/`rtsp_status` values include `online`, `offline`, `unknown`, or `not_configured`. RTSP readiness comes from MediaMTX's Control API when `MEDIAMTX_API_URL` is configured; unknown is distinct from offline. In development without MediaMTX, DB status is used and MJPEG is explicitly synthetic.
 
@@ -30,4 +32,4 @@ SOAP uses WS-Security UsernameToken PasswordDigest or HTTP Basic with the per-ca
 
 ## Not Implemented
 
-No write endpoints for camera/NVR configuration, no WebSocket endpoint, no user/role/auth endpoints, and no lab/vulnerability CRUD endpoints exist yet. Do not infer support from disabled navigation or metadata fields.
+Other camera/NVR configuration writes, WebSockets, user/role/auth endpoints, and lab/vulnerability CRUD endpoints do not exist. Stream start/stop is the only camera write action; it accepts only fixed allowlisted actions, requires a trusted local dashboard `Origin`, accepts no shell/command parameters, and the API authenticates to the internal publisher control listener with an HMAC-derived token. The API has no user authentication, so any local host process can use the loopback API. Do not infer support from disabled navigation or metadata fields.

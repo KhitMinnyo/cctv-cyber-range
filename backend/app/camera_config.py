@@ -6,7 +6,7 @@ from pathlib import Path
 _CONFIG_DIR = Path(os.getenv("CAMERA_CONFIG_DIR", Path(__file__).resolve().parents[2] / "config"))
 sys.path.insert(0, str(_CONFIG_DIR))
 
-from camera_manifest import camera_password, camera_username, control_api_password, load_cameras  # noqa: E402
+from camera_manifest import camera_password, camera_username, control_api_password, load_cameras, stream_control_password  # noqa: E402
 
 
 def camera_by_id(device_id: str):

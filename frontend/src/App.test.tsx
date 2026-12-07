@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import '@testing-library/jest-dom/vitest'
 import App from './App'
 
@@ -35,8 +35,9 @@ const cameras = Array.from({ length: 12 }, (_, index) => {
     motion: [2, 6, 9].includes(number),
     stream_url: `/api/cameras/CAM-${String(number).padStart(2, '0')}/mjpeg`,
     rtsp_url: `rtsp://localhost:8554/cam-${String(number).padStart(2, '0')}/stream1`,
+    rtsp_compat_url: `rtsp://localhost:8554/camera${String(number).padStart(2, '0')}/stream1`,
     rtsp_username: `viewer-cam-${String(number).padStart(2, '0')}`,
-    rtsp_status: hlsEnabled ? 'online' : 'not_configured',
+    rtsp_status: hlsEnabled ? 'online' : number === 12 ? 'offline' : 'not_configured',
     rtsp_requires_auth: true,
     hls_url: hlsEnabled ? `/api/cameras/CAM-${String(number).padStart(2, '0')}/hls/index.m3u8` : null,
     stream_width: 640,
@@ -44,6 +45,7 @@ const cameras = Array.from({ length: 12 }, (_, index) => {
     stream_fps: 5,
     onvif_xaddr: `http://localhost:8081/CAM-${String(number).padStart(2, '0')}/onvif/device_service`,
     onvif_status: 'online',
+    stream_control_available: false,
   }
 })
 
@@ -65,10 +67,18 @@ beforeEach(() => {
   hlsMock.player = null
   hlsMock.config = null
   hlsMock.sources = []
-  vi.stubGlobal('fetch', vi.fn(async (url: string) => ({
-    ok: true,
-    json: async () => String(url).endsWith('/api/cameras') ? cameras : overview,
-  })))
+  vi.stubGlobal('fetch', vi.fn(async (url: string, options?: RequestInit) => {
+    if (options?.method === 'POST') {
+      const deviceId = String(url).split('/')[3]
+      const camera = cameras.find(candidate => candidate.id === deviceId)
+      if (camera) { camera.status = 'online'; camera.rtsp_status = 'online' }
+      return { ok: true, json: async () => ({ state: 'starting' }) }
+    }
+    return {
+      ok: true,
+      json: async () => String(url).endsWith('/api/cameras') ? cameras.map(camera => ({ ...camera })) : { ...overview },
+    }
+  }))
 })
 
 afterEach(() => {
@@ -110,6 +120,18 @@ describe('camera inventory controls', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open CAM-12 details' }))
     expect(screen.getByRole('dialog')).toBeInTheDocument()
     expect(screen.getAllByText('CAMERA OFFLINE')).toHaveLength(2)
+  })
+
+  it('starts an offline RTSP stream through the bounded camera API action', async () => {
+    const offlineCamera = cameras.find(camera => camera.id === 'CAM-12')!
+    offlineCamera.stream_control_available = true
+    offlineCamera.rtsp_status = 'offline'
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Open CAM-12 details' }))
+    const startButton = screen.getByRole('button', { name: 'Start RTSP stream' })
+    expect(startButton).not.toBeDisabled()
+    fireEvent.click(startButton)
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/cameras/CAM-12/stream/start', { method: 'POST' }))
   })
 
   it('uses the RTSP-derived HLS stream and per-camera authorization when available', async () => {

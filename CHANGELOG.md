@@ -15,6 +15,8 @@
 - Add an ONVIF Device/Media SOAP subset, WS-Discovery Probe/Resolve, WS-Security authentication, and PTZ simulation for supported cameras.
 - Add authenticated HLS proxying so browser credentials are injected server-side and MediaMTX session/segment paths remain same-origin.
 - Report ONVIF health/discovery readiness and keep camera/RTSP/ONVIF status distinct from API process health.
+- Add an authenticated per-camera publisher control API and dashboard stop/start action without exposing its listener on host ports.
+- Add Playwright/Chromium native-process E2E coverage proving all twelve RTSP-derived HLS feeds decode in-browser and individual camera stop/reconnect works.
 - Validate MediaMTX/FFmpeg and ONVIF with protocol integration tests; Docker/Compose runtime remains unverified on this host.
 
 ## 0.1.0

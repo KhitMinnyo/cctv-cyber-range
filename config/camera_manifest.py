@@ -33,6 +33,8 @@ def load_cameras():
             raise ValueError(f"Invalid stream dimensions or FPS for {camera['device_id']}")
         if camera["profile"] not in {"secure", "vulnerable"}:
             raise ValueError(f"Invalid security profile for {camera['device_id']}")
+        number = camera["device_id"][-2:]
+        camera["stream"]["compat_path"] = f"camera{number}/stream1"
     return cameras
 
 
@@ -56,3 +58,8 @@ def camera_password(camera: dict, purpose: str = "viewer", master: Optional[str]
 def control_api_password(master: Optional[str] = None) -> str:
     master = master or os.getenv("RTSP_CREDENTIAL_MASTER", "")
     return derive_password(master, "mediamtx-control", "api")
+
+
+def stream_control_password(master: Optional[str] = None) -> str:
+    master = master or os.getenv("RTSP_CREDENTIAL_MASTER", "")
+    return derive_password(master, "publisher-control", "api")

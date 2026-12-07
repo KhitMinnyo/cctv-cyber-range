@@ -39,11 +39,15 @@ def build_config(master: str, enable_vulnerable: bool = False):
             "user": camera_username(camera),
             "pass": camera_password(camera, "viewer", master),
             "ips": [],
-            "permissions": [{"action": "read", "path": path}],
+            "permissions": [
+                {"action": "read", "path": path},
+                {"action": "read", "path": camera["stream"]["compat_path"]},
+            ],
         })
         if enable_vulnerable and camera["profile"] == "vulnerable":
-            anonymous_paths.append(path)
+            anonymous_paths.extend((path, camera["stream"]["compat_path"]))
         paths[path] = {"source": "publisher"}
+        paths[camera["stream"]["compat_path"]] = {"source": "redirect", "sourceRedirect": f"/{path}"}
 
     if anonymous_paths:
         users.append({

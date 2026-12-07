@@ -27,14 +27,25 @@ FFMPEG_BIN="$(.venv/bin/python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.g
 .venv/bin/python -m pytest -q backend/tests/test_rtsp_integration.py
 ```
 
-The test binds MediaMTX to ephemeral loopback ports, publishes all 12 camera paths, verifies unique RTSP authentication and decoded resolution, proxies an authenticated HLS playlist/segment through FastAPI, then restarts the publisher with CAM-12 offline and verifies the stream status transition. It makes no host network configuration changes.
+The test binds MediaMTX and publisher control to ephemeral loopback ports, publishes and decodes all 12 camera paths with per-camera credentials, verifies wrong/anonymous/cross-camera and publisher authentication rejection, checks per-camera dimensions and changing/camera-distinct frames, reads the `camera01` compatibility alias, proxies an authenticated HLS playlist/segment through FastAPI, then stops and starts only CAM-12 through the API and verifies the other 11 stay online. It makes no host network configuration changes.
+
+## Browser E2E
+
+Install the Playwright Chromium browser with `cd frontend && npx playwright install chromium`. Then run the test with a native MediaMTX binary; the setup starts RTSP publishers, FastAPI, and Vite on loopback-only ephemeral/local ports and tears them down afterward:
+
+```sh
+MEDIAMTX_BIN=/path/to/mediamtx npm run test:e2e
+```
+
+The browser test verifies that all 12 HLS `<video>` elements decode frames and that the dashboard can stop/restart one camera while its peers remain online. This is a native-process integration test, not a Docker Compose test.
 
 ## Latest Results
 
-- Backend: 15 passed with `MEDIAMTX_BIN` and `FFMPEG_BIN` set.
-- RTSP: 12 unique streams, unique credentials, stream resolution, HLS proxy and offline transition passed.
+- Backend: 16 passed with `MEDIAMTX_BIN` and `FFMPEG_BIN` set.
+- RTSP: all 12 main paths decoded and authenticated; bad/anonymous/cross-camera/publisher auth failed as expected; compatibility alias, dimensions, changing camera-labeled frames, HLS proxy, offline and reconnection passed.
 - ONVIF: Device/Media/PTZ through independent Zeep, plus UDP Probe/Resolve parsed by the `WSDiscovery` package passed.
-- Frontend: 4 Vitest/jsdom tests passed.
+- Frontend: 5 Vitest/jsdom tests passed.
+- Browser: 2 Playwright/Chromium E2E tests passed; all 12 video elements decoded RTSP-derived HLS and per-camera stop/reconnect worked.
 - TypeScript/Vite build passed; npm audit reported zero vulnerabilities.
 - MediaMTX generated config validation, Compose YAML parse, shell syntax, and `git diff --check` passed.
-- Docker Compose build/start, Docker multicast, Playwright, VLC, and native Linux network integration were not run because Docker/Linux tooling is unavailable here.
+- Docker Compose build/start, Docker multicast, VLC, and native Linux network integration were not run because Docker/Linux tooling is unavailable here.

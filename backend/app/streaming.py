@@ -7,7 +7,7 @@ from urllib.error import URLError
 from urllib.parse import parse_qsl, quote, urlencode, urljoin, urlsplit
 from urllib.request import Request, urlopen
 
-from .camera_config import camera_by_id, camera_password, camera_username, control_api_password
+from .camera_config import camera_by_id, camera_password, camera_username, control_api_password, stream_control_password
 
 
 def rtsp_path(device_id: str) -> str:
@@ -20,6 +20,14 @@ def rtsp_url(device_id: str):
     if not base_url:
         return None
     return f"{base_url}/{rtsp_path(device_id)}"
+
+
+def rtsp_compat_url(device_id: str):
+    camera = camera_by_id(device_id)
+    base_url = os.getenv("RTSP_PUBLIC_BASE_URL", "").rstrip("/")
+    if not camera or not base_url:
+        return None
+    return f"{base_url}/{camera['stream']['compat_path']}"
 
 
 def hls_url(device_id: str):
@@ -138,3 +146,31 @@ def rtsp_control_status(statuses):
     if not values or all(status == "not_configured" for status in values):
         return "not_configured"
     return "unavailable" if any(status == "unknown" for status in values) else "available"
+
+
+def control_camera_stream(device_id: str, action: str):
+    base_url = os.getenv("STREAM_CONTROL_URL", "").rstrip("/")
+    if not base_url:
+        raise RuntimeError("Stream control service is not configured")
+    if action not in {"start", "stop"}:
+        raise ValueError("Action must be start or stop")
+    token = stream_control_password()
+    request = Request(
+        f"{base_url}/cameras/{quote(device_id.upper(), safe='')}/{action}",
+        data=b"",
+        headers={"Authorization": f"Bearer {token}"},
+        method="POST",
+    )
+    with urlopen(request, timeout=4) as response:
+        return json.load(response)
+
+
+def publisher_control_status():
+    base_url = os.getenv("STREAM_CONTROL_URL", "").rstrip("/")
+    if not base_url:
+        return "not_configured"
+    try:
+        with urlopen(f"{base_url}/health", timeout=0.5) as response:
+            return "available" if json.load(response).get("status") == "ok" else "unavailable"
+    except (OSError, URLError, ValueError):
+        return "unavailable"

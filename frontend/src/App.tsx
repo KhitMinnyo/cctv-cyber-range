@@ -8,7 +8,7 @@ type Camera = {
   profile: string; status: string; recording: boolean; motion: boolean; stream_url: string
   rtsp_url: string | null; rtsp_username: string | null; rtsp_status: string; rtsp_requires_auth: boolean
   hls_url: string | null; stream_width: number | null; stream_height: number | null; stream_fps: number | null
-  onvif_xaddr: string | null; onvif_status: string
+  onvif_xaddr: string | null; onvif_status: string; stream_control_available: boolean
 }
 type Overview = { total_cameras: number; online_cameras: number; offline_cameras: number; unknown_cameras: number; recording_cameras: number; network_mode: string; network_status: string; rtsp_status: string; active_labs: number | null; vulnerable_profiles: number; security_findings: number | null }
 
@@ -74,6 +74,17 @@ function App() {
     return matchesQuery && matchesFilter
   })
 
+  async function setCameraStream(cameraId: string, action: 'start' | 'stop') {
+    const control = await fetch(`/api/cameras/${cameraId}/stream/${action}`, { method: 'POST' })
+    if (!control.ok) throw new Error(`Stream ${action} request failed`)
+    const [cameraResponse, overviewResponse] = await Promise.all([fetch('/api/cameras'), fetch('/api/overview')])
+    if (!cameraResponse.ok || !overviewResponse.ok) throw new Error('Could not refresh camera status')
+    const [nextCameras, nextOverview] = await Promise.all([cameraResponse.json(), overviewResponse.json()])
+    setCameras(nextCameras)
+    setOverview(nextOverview)
+    setSelected(current => current ? nextCameras.find((camera: Camera) => camera.id === current.id) ?? current : null)
+  }
+
   return <div className="app-shell">
     <aside className="sidebar">
       <div className="brand"><div className="brand-mark"><Aperture size={21} strokeWidth={1.8} /></div><div><strong>sentinel<span>.</span></strong><small>CYBER RANGE / 01</small></div></div>
@@ -105,12 +116,28 @@ function App() {
         <footer><span>© 2026 SENTINEL CYBER RANGE</span><span><span className={apiOnline ? 'live-tiny' : 'offline-dot'} /> {apiOnline ? 'INVENTORY API RESPONDING' : 'INVENTORY API UNAVAILABLE'}</span><span>BUILD 0.1.0 · PHASE 1</span></footer>
       </div>
     </main>
-    {selected && <CameraDetails camera={selected} onClose={() => setSelected(null)} />}
+    {selected && <CameraDetails camera={selected} onClose={() => setSelected(null)} onStreamAction={setCameraStream} />}
   </div>
 }
 
-function CameraDetails({ camera, onClose }: { camera: Camera; onClose: () => void }) {
-  return <div className="modal-backdrop" onClick={onClose}><div className="camera-modal" role="dialog" aria-modal="true" aria-labelledby="camera-dialog-title" onClick={event => event.stopPropagation()}><button className="modal-close" aria-label="Close camera details" onClick={onClose}>×</button><div className="modal-feed"><CameraFeed camera={camera} eager /></div><div className="modal-details"><div><span className="section-kicker">DEVICE DETAILS</span><h2 id="camera-dialog-title">{camera.name} <small>{camera.id}</small></h2></div><div className="detail-grid"><span>Address<strong>{camera.ip_address}</strong></span><span>Hardware address<strong>{camera.mac_address}</strong></span><span>Profile<strong>{camera.profile.toUpperCase()}</strong></span><span>Model / firmware<strong>{camera.model} · {camera.firmware}</strong></span><span>Location<strong>{camera.location}</strong></span><span>Segment<strong>VLAN {camera.vlan}</strong></span><span>RTSP status<strong>{camera.rtsp_status.toUpperCase()}</strong></span><span>RTSP endpoint<strong>{camera.rtsp_url ?? 'Not configured'}</strong></span><span>Stream access<strong>{camera.rtsp_requires_auth ? `${camera.rtsp_username} credentials required` : 'Anonymous vulnerable-profile stream'}</strong></span><span>ONVIF status<strong>{camera.onvif_status.toUpperCase()}</strong></span><span>ONVIF endpoint<strong>{camera.onvif_xaddr ?? 'Not configured'}</strong></span></div></div></div></div>
+function CameraDetails({ camera, onClose, onStreamAction }: { camera: Camera; onClose: () => void; onStreamAction: (cameraId: string, action: 'start' | 'stop') => Promise<void> }) {
+  const [working, setWorking] = useState(false)
+  const [actionError, setActionError] = useState('')
+  const action = camera.rtsp_status === 'online' ? 'stop' : 'start'
+  const canControlStream = camera.rtsp_url !== null && camera.stream_control_available && ['online', 'offline'].includes(camera.rtsp_status)
+  const handleStreamAction = async () => {
+    setWorking(true)
+    setActionError('')
+    try {
+      await onStreamAction(camera.id, action)
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Stream control failed')
+    } finally {
+      setWorking(false)
+    }
+  }
+
+  return <div className="modal-backdrop" onClick={onClose}><div className="camera-modal" role="dialog" aria-modal="true" aria-labelledby="camera-dialog-title" onClick={event => event.stopPropagation()}><button className="modal-close" aria-label="Close camera details" onClick={onClose}>×</button><div className="modal-feed"><CameraFeed camera={camera} eager /></div><div className="modal-details"><div><span className="section-kicker">DEVICE DETAILS</span><h2 id="camera-dialog-title">{camera.name} <small>{camera.id}</small></h2><button className="stream-control" disabled={!canControlStream || working} onClick={handleStreamAction}>{working ? 'Updating stream…' : `${action === 'stop' ? 'Stop' : 'Start'} RTSP stream`}</button>{actionError && <p role="alert" className="stream-control-error">{actionError}</p>}</div><div className="detail-grid"><span>Address<strong>{camera.ip_address}</strong></span><span>Hardware address<strong>{camera.mac_address}</strong></span><span>Profile<strong>{camera.profile.toUpperCase()}</strong></span><span>Model / firmware<strong>{camera.model} · {camera.firmware}</strong></span><span>Location<strong>{camera.location}</strong></span><span>Segment<strong>VLAN {camera.vlan}</strong></span><span>RTSP status<strong>{camera.rtsp_status.toUpperCase()}</strong></span><span>RTSP endpoint<strong>{camera.rtsp_url ?? 'Not configured'}</strong></span><span>Stream access<strong>{camera.rtsp_requires_auth ? `${camera.rtsp_username} credentials required` : 'Anonymous vulnerable-profile stream'}</strong></span><span>ONVIF status<strong>{camera.onvif_status.toUpperCase()}</strong></span><span>ONVIF endpoint<strong>{camera.onvif_xaddr ?? 'Not configured'}</strong></span></div></div></div></div>
 }
 
 function CameraFeed({ camera, eager = false }: { camera: Camera; eager?: boolean }) {

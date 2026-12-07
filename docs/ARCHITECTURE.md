@@ -31,7 +31,7 @@ Kali -- VLAN 30 -- router/firewall -- VLAN 10/20 -- camera/NVR namespaces
 |---|---|---|
 | Control | React/Vite/Nginx, FastAPI, SQLite/Alembic | Dashboard/API reports actual service status; future auth, audit, WebSocket, lab orchestration |
 | Device | `config/cameras.json` inventory/config | Current camera entries are configuration, not separate daemons or IP interfaces; future HTTP/HTTPS device endpoints and service identity |
-| Media | MediaMTX, one FFmpeg publisher process per configured camera, HLS proxy | Real RTSP/RTP and HLS paths; no camera footage, no per-camera L2 endpoint, no NVR ingest |
+| Media | MediaMTX, one FFmpeg publisher process per configured camera, HLS proxy | Real RTSP/RTP and HLS paths from generated labeled/timestamped scenes; no camera footage, no per-camera L2 endpoint, no NVR ingest |
 | ONVIF | Separate FastAPI/UDP service | SOAP Device/Media subset, WS-Discovery Probe/Resolve, selected PTZ simulations; no full WSDL/event/imaging/configuration support |
 | Network | Metadata-only addresses/VLANs in compatibility mode | Future dedicated Linux controller for namespaces/veth/bridges/VLAN/DHCP/DNS/routes/nftables |
 | NVR | Not implemented | Future RTSP ingestion, durable recording index/files, retention and playback |

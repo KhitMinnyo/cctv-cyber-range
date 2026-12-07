@@ -12,7 +12,7 @@ from .database import SessionLocal, get_db, migrate_database
 from .camera_config import camera_by_id, camera_username
 from .models import Device
 from .seed import seed_devices
-from .streaming import aggregate_rtsp_status, hls_url, onvif_status, onvif_url, proxy_hls, rtsp_control_status, rtsp_statuses, rtsp_url
+from .streaming import aggregate_rtsp_status, control_camera_stream, hls_url, onvif_status, onvif_url, proxy_hls, publisher_control_status, rtsp_compat_url, rtsp_control_status, rtsp_statuses, rtsp_url
 from .video import mjpeg_stream
 
 
@@ -29,7 +29,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:8080"],
     allow_credentials=False,
-    allow_methods=["GET"],
+    allow_methods=["GET", "POST"],
     allow_headers=["Content-Type"],
 )
 
@@ -45,13 +45,14 @@ def health():
         "network_emulation": "not_implemented",
         "rtsp_status": aggregate_rtsp_status(statuses),
         "rtsp_control_api": rtsp_control_status(statuses),
+        "publisher_control_api": publisher_control_status(),
         "rtsp_online": sum(status == "online" for status in statuses.values()),
         "rtsp_expected": len(devices),
         "onvif_status": onvif_status(),
     }
 
 
-def serialize_device(device: Device, stream_status: str = "not_configured", onvif_state: str = "not_configured"):
+def serialize_device(device: Device, stream_status: str = "not_configured", onvif_state: str = "not_configured", control_state: str = "not_configured"):
     camera_config = camera_by_id(device.device_id)
     stream = camera_config["stream"] if camera_config else {}
     profile = camera_config.get("profile", device.profile) if camera_config else device.profile
@@ -72,10 +73,12 @@ def serialize_device(device: Device, stream_status: str = "not_configured", onvi
         "motion": device.motion,
         "stream_url": f"/api/cameras/{device.device_id}/mjpeg",
         "rtsp_url": rtsp_url(device.device_id),
+        "rtsp_compat_url": rtsp_compat_url(device.device_id),
         "hls_url": hls_url(device.device_id),
         "onvif_xaddr": onvif_url(device.device_id),
         "onvif_status": onvif_state,
         "rtsp_status": stream_status,
+        "stream_control_available": control_state == "available",
         "rtsp_username": camera_username(camera_config) if camera_config else None,
         "rtsp_requires_auth": not (profile == "vulnerable" and os.getenv("ENABLE_VULNERABLE_RTSP", "false").lower() == "true"),
         "stream_width": stream.get("width"),
@@ -89,7 +92,8 @@ def list_cameras(db: Session = Depends(get_db)):
     devices = db.scalars(select(Device).order_by(Device.device_id)).all()
     statuses = rtsp_statuses(device.device_id for device in devices)
     onvif_state = onvif_status()
-    return [serialize_device(device, statuses[device.device_id], onvif_state) for device in devices]
+    control_state = publisher_control_status()
+    return [serialize_device(device, statuses[device.device_id], onvif_state, control_state) for device in devices]
 
 
 @app.get("/api/cameras/{device_id}")
@@ -98,7 +102,25 @@ def get_camera(device_id: str, db: Session = Depends(get_db)):
     if device is None:
         raise HTTPException(status_code=404, detail="Camera not found")
     statuses = rtsp_statuses([device.device_id])
-    return serialize_device(device, statuses[device.device_id], onvif_status())
+    return serialize_device(device, statuses[device.device_id], onvif_status(), publisher_control_status())
+
+
+@app.post("/api/cameras/{device_id}/stream/{action}")
+def camera_stream_action(device_id: str, action: str, request: Request, db: Session = Depends(get_db)):
+    if request.headers.get("origin") not in {"http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:8080"}:
+        raise HTTPException(status_code=403, detail="Stream lifecycle actions require a trusted local dashboard origin")
+    device = db.scalar(select(Device).where(Device.device_id == device_id.upper()))
+    if device is None or camera_by_id(device_id) is None:
+        raise HTTPException(status_code=404, detail="Camera not found")
+    if action not in {"start", "stop"}:
+        raise HTTPException(status_code=404, detail="Unknown stream action")
+    try:
+        return control_camera_stream(device.device_id, action)
+    except HTTPError as exc:
+        code = 404 if exc.code == 404 else 502
+        raise HTTPException(status_code=code, detail="Stream controller rejected the request") from exc
+    except (URLError, OSError, RuntimeError) as exc:
+        raise HTTPException(status_code=503, detail="Stream controller is unavailable") from exc
 
 
 @app.get("/api/cameras/{device_id}/mjpeg")

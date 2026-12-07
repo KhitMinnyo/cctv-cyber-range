@@ -2,7 +2,7 @@
 
 ## Current implementation
 
-`config/cameras.json` is the source for the 12 camera seed records, IP/MAC metadata, profile, stream path, resolution/FPS/source settings, and PTZ capability. IP/MAC values are not bound to independent interfaces. Compose runs one FFmpeg publisher per camera into a distinct MediaMTX path (`cam-01/stream1` through `cam-12/stream1`) using configured generated H.264 test patterns. A shared credential master derives unique publisher/viewer identities per camera and purpose.
+`config/cameras.json` is the source for the 12 camera seed records, IP/MAC metadata, profile, stream path, resolution/FPS/source settings, and PTZ capability. IP/MAC values are not bound to independent interfaces. Compose runs one FFmpeg publisher per camera into a distinct MediaMTX path (`cam-01/stream1` through `cam-12/stream1`) and a `camera01/stream1` compatibility alias. Generated scenes contain hallway geometry, moving subjects, camera/location labels, and live timestamps. A shared credential master derives unique publisher/viewer identities per camera and purpose.
 
 ## Not implemented
 

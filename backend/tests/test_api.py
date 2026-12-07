@@ -48,6 +48,7 @@ def test_rtsp_url_uses_configured_public_base(monkeypatch):
     camera = response.json()
     assert response.status_code == 200
     assert camera["rtsp_url"] == "rtsp://localhost:8554/cam-03/stream1"
+    assert camera["rtsp_compat_url"] == "rtsp://localhost:8554/camera03/stream1"
     assert camera["rtsp_requires_auth"] is True
     assert camera["rtsp_username"] == "viewer-cam-03"
     assert camera["hls_url"] == "/api/cameras/CAM-03/hls/index.m3u8"
@@ -55,6 +56,7 @@ def test_rtsp_url_uses_configured_public_base(monkeypatch):
     assert (camera["stream_width"], camera["stream_height"], camera["stream_fps"]) == (800, 450, 6)
     assert camera["onvif_xaddr"] is None
     assert camera["onvif_status"] == "not_configured"
+    assert camera["stream_control_available"] is False
 
 
 def test_camera_feed_frame_is_valid_jpeg():
