@@ -15,17 +15,16 @@ def load_manifest():
     import sys
 
     sys.path.insert(0, str(CONFIG_DIR))
-    from camera_manifest import camera_password, camera_username, control_api_password, load_cameras
+    from camera_manifest import camera_password, camera_username, control_api_password, load_cameras, media_auth_callback_password
 
-    return camera_password, camera_username, control_api_password, load_cameras
+    return camera_password, camera_username, control_api_password, load_cameras, media_auth_callback_password
 
 
-def build_config(master: str, enable_vulnerable: bool = False):
-    camera_password, camera_username, control_api_password, load_cameras = load_manifest()
+def build_config(master: str, auth_callback_url: str = ""):
+    camera_password, camera_username, control_api_password, load_cameras, _ = load_manifest()
     config = yaml.safe_load(TEMPLATE_PATH.read_text())
     users = []
     paths = {}
-    anonymous_paths = []
 
     for camera in load_cameras():
         path = camera["stream"]["path"]
@@ -44,18 +43,8 @@ def build_config(master: str, enable_vulnerable: bool = False):
                 {"action": "read", "path": camera["stream"]["compat_path"]},
             ],
         })
-        if enable_vulnerable and camera["profile"] == "vulnerable":
-            anonymous_paths.extend((path, camera["stream"]["compat_path"]))
         paths[path] = {"source": "publisher"}
         paths[camera["stream"]["compat_path"]] = {"source": "redirect", "sourceRedirect": f"/{path}"}
-
-    if anonymous_paths:
-        users.append({
-            "user": "any",
-            "pass": "",
-            "ips": [],
-            "permissions": [{"action": "read", "path": f"~^({'|'.join(anonymous_paths)})$"}],
-        })
 
     users.append({
         "user": "range-control",
@@ -65,6 +54,9 @@ def build_config(master: str, enable_vulnerable: bool = False):
     })
     config["authInternalUsers"] = users
     config["paths"] = paths
+    if auth_callback_url:
+        config["authMethod"] = "http"
+        config["authHTTPAddress"] = auth_callback_url
     return config
 
 
@@ -72,8 +64,10 @@ def main():
     master = os.getenv("RTSP_CREDENTIAL_MASTER", "")
     if len(master) < 32:
         raise SystemExit("RTSP_CREDENTIAL_MASTER must contain at least 32 characters")
-    enable_vulnerable = os.getenv("ENABLE_VULNERABLE_RTSP", "false").lower() == "true"
-    config = build_config(master, enable_vulnerable)
+    auth_base = os.getenv("DEVICE_MEDIA_AUTH_BASE_URL", "").rstrip("/")
+    callback_password = load_manifest()[4](master)
+    auth_callback_url = f"{auth_base}/{callback_password}" if auth_base else ""
+    config = build_config(master, auth_callback_url)
     OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
     temporary_path = OUTPUT_PATH.with_suffix(OUTPUT_PATH.suffix + ".tmp")
     temporary_path.write_text(yaml.safe_dump(config, sort_keys=False))

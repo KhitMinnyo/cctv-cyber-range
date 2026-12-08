@@ -21,6 +21,17 @@ type Recording = { id: string; camera_id: string; started_at: string; ended_at: 
 type DeviceServices = { http: boolean; https: boolean; rtsp: boolean; onvif: boolean; events: boolean }
 type DeviceBehavior = { device_id: string; profile_id: string; profile_label: string; settings: Record<string, unknown>; services: DeviceServices; connected: boolean; status: string; credential_username: string; credential_configured: boolean; capabilities?: string[] }
 type DeviceEvent = { id: number; occurred_at: string; event_type: string }
+type ScenarioDevice = { device_id: string; profile_label: string; status: string }
+type SecurityScenario = {
+  id: string; slug: string; title: string; description: string; severity: string; affected_profiles: string[]
+  preconditions: string[]; actual_behavior: string; detection_evidence: string; expected_result: string
+  remediation: string; reset: string; runtime_capable: boolean; active: boolean; run_id: string | null
+  stored_active?: boolean; verification_status: string; activation_available: boolean; unavailable_reason: string | null
+}
+type SecurityFinding = {
+  finding_id: string; scenario_id: string; device_id: string; severity: string; status: string
+  observed_at: string; title: string; description: string; remediation: string; evidence: Record<string, unknown>
+}
 
 const deviceProfiles = [
   ['generic_ip_camera', 'Generic IP Camera'], ['onvif_camera', 'ONVIF-compatible Camera'],
@@ -30,7 +41,7 @@ const deviceProfiles = [
 const serviceNames: (keyof DeviceServices)[] = ['http', 'https', 'rtsp', 'onvif', 'events']
 const exportableSettings = ['hostname', 'name', 'manufacturer', 'model', 'firmware', 'location', 'timezone', 'ntp_server', 'daylight_savings', 'ip_address', 'mac_address', 'vlan']
 
-const supportedViews = new Set(['Overview', 'Live cameras', 'Devices', 'NVR'])
+const supportedViews = new Set(['Overview', 'Live cameras', 'Devices', 'NVR', 'Vulnerabilities'])
 
 const navigation = [
   { title: 'CONTROL', links: [{ label: 'Overview', icon: LayoutDashboard }, { label: 'Live cameras', icon: Video }, { label: 'Devices', icon: Cpu }] },
@@ -253,8 +264,8 @@ function App() {
     </aside>
 
     <main className="main-area">
-      <header className="topbar"><div className="crumb">Facility Alpha <span>/</span> <strong>{view}</strong></div><div className="top-actions"><div className="system-state"><span className={apiOnline ? 'pulse-dot' : 'offline-dot'} /> API {apiOnline ? 'CONNECTED' : 'OFFLINE'} <b>·</b> COMPATIBILITY MODE</div><label className="search-control"><Search size={15} /><input aria-label="Search cameras" value={query} onChange={event => setQuery(event.target.value)} placeholder="Search cameras" /></label></div></header>
-       <div className="content">{view === 'NVR' ? <NvrPage nvr={nvr} cameras={cameras} error={nvrError} selectedCamera={selectedNvrCamera} onSelectCamera={cameraId => { setSelectedNvrCamera(cameraId); setPolicyDraft(nvr?.cameras.find(camera => camera.camera_id === cameraId)?.policy ?? null); setPolicyMessage('') }} policy={policyDraft} onPolicyChange={setPolicyDraft} onSavePolicy={saveNvrPolicy} saving={policySaving} policyMessage={policyMessage} recordings={recordings} recordingError={recordingError} cameraFilter={recordingCameraFilter} onCameraFilter={setRecordingCameraFilter} start={recordingStart} onStart={setRecordingStart} end={recordingEnd} onEnd={setRecordingEnd} selectedRecording={selectedRecording} onSelectRecording={setSelectedRecording} snapshotCamera={snapshotCamera} onSnapshotCamera={setSnapshotCamera} /> : <>
+      <header className="topbar"><div className="crumb">Facility Alpha <span>/</span> <strong>{view}</strong></div><div className="top-actions"><div className="system-state"><span className={apiOnline ? 'pulse-dot' : 'offline-dot'} /> API {apiOnline ? 'CONNECTED' : 'OFFLINE'} <b>·</b> COMPATIBILITY MODE</div>{view !== 'Vulnerabilities' && <label className="search-control"><Search size={15} /><input aria-label="Search cameras" value={query} onChange={event => setQuery(event.target.value)} placeholder="Search cameras" /></label>}</div></header>
+        <div className="content">{view === 'Vulnerabilities' ? <SecurityPage /> : view === 'NVR' ? <NvrPage nvr={nvr} cameras={cameras} error={nvrError} selectedCamera={selectedNvrCamera} onSelectCamera={cameraId => { setSelectedNvrCamera(cameraId); setPolicyDraft(nvr?.cameras.find(camera => camera.camera_id === cameraId)?.policy ?? null); setPolicyMessage('') }} policy={policyDraft} onPolicyChange={setPolicyDraft} onSavePolicy={saveNvrPolicy} saving={policySaving} policyMessage={policyMessage} recordings={recordings} recordingError={recordingError} cameraFilter={recordingCameraFilter} onCameraFilter={setRecordingCameraFilter} start={recordingStart} onStart={setRecordingStart} end={recordingEnd} onEnd={setRecordingEnd} selectedRecording={selectedRecording} onSelectRecording={setSelectedRecording} snapshotCamera={snapshotCamera} onSnapshotCamera={setSnapshotCamera} /> : <>
         <div className="page-heading"><div><div className="eyebrow"><span>{view === 'Overview' ? 'MONITORING / SUMMARY' : view === 'Devices' ? 'INVENTORY / CAMERAS' : 'MONITORING / LIVE'}</span><i /> LOCAL ENVIRONMENT</div><h1>{view === 'Overview' ? <>Range overview<span>.</span></> : view === 'Devices' ? <>Camera inventory<span>.</span></> : <>Live cameras<span>.</span></>}</h1><p>{view === 'Overview' ? 'Current API-backed camera inventory and platform capabilities.' : `${visibleCameras.length} of ${cameras.length} cameras match the current search and filters.`}</p></div><div className="date-chip"><span className={apiOnline ? 'live-tiny' : 'offline-dot'} /> {apiOnline ? 'API RESPONDING' : 'API UNAVAILABLE'}</div></div>
         {error && <div className="api-warning">{error}</div>}
         {view === 'Overview' && <section className="metrics-grid">
@@ -278,6 +289,151 @@ function App() {
     </main>
      {selected && <><CameraDetails key={`camera-${selected.id}`} camera={selected} onClose={() => setSelected(null)} onStreamAction={setCameraStream} /><DeviceBehaviorPanel key={`behavior-${selected.id}`} camera={selected} /></>}
   </div>
+}
+
+function SecurityPage() {
+  const [devices, setDevices] = useState<ScenarioDevice[]>([])
+  const [deviceId, setDeviceId] = useState('')
+  const [scenarios, setScenarios] = useState<SecurityScenario[]>([])
+  const [activationEnabled, setActivationEnabled] = useState(false)
+  const [selectedSlug, setSelectedSlug] = useState('')
+  const [service, setService] = useState<'http' | 'https' | 'rtsp' | 'onvif' | 'events'>('http')
+  const [acknowledged, setAcknowledged] = useState(false)
+  const [findings, setFindings] = useState<SecurityFinding[]>([])
+  const [verification, setVerification] = useState<Record<string, unknown> | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [working, setWorking] = useState(false)
+  const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+  const [refreshKey, setRefreshKey] = useState(0)
+
+  useEffect(() => {
+    let mounted = true
+    fetch('/api/devices').then(async response => {
+      if (!response.ok) throw new Error('Device inventory is unavailable.')
+      return response.json() as Promise<ScenarioDevice[]>
+    }).then(nextDevices => {
+      if (!mounted) return
+      setDevices(nextDevices)
+      setDeviceId(nextDevices[0]?.device_id ?? '')
+      setError('')
+    }).catch(cause => {
+      if (mounted) setError(cause instanceof Error ? cause.message : 'Device inventory is unavailable.')
+    }).finally(() => { if (mounted) setLoading(false) })
+    return () => { mounted = false }
+  }, [])
+
+  useEffect(() => {
+    if (!deviceId) return
+    let mounted = true
+    setError('')
+    fetch(`/api/security/scenarios?device_id=${encodeURIComponent(deviceId)}`).then(async response => {
+      if (!response.ok) throw new Error('Security scenarios are unavailable.')
+      return response.json() as Promise<{ activation_enabled: boolean; scenarios: SecurityScenario[] }>
+    }).then(result => {
+      if (!mounted) return
+      setActivationEnabled(result.activation_enabled)
+      setScenarios(result.scenarios)
+      setSelectedSlug(current => result.scenarios.some(item => item.slug === current) ? current : result.scenarios[0]?.slug ?? '')
+    }).catch(cause => {
+      if (mounted) setError(cause instanceof Error ? cause.message : 'Security scenarios are unavailable.')
+    })
+    return () => { mounted = false }
+  }, [deviceId, refreshKey])
+
+  useEffect(() => {
+    if (!deviceId) return
+    let mounted = true
+    const params = new URLSearchParams({ device_id: deviceId, limit: '50' })
+    fetch(`/api/findings?${params.toString()}`).then(async response => {
+      if (!response.ok) throw new Error('Findings are unavailable.')
+      return response.json() as Promise<SecurityFinding[]>
+    }).then(result => { if (mounted) setFindings(result) }).catch(() => { if (mounted) setFindings([]) })
+    return () => { mounted = false }
+  }, [deviceId, refreshKey])
+
+  const scenario = scenarios.find(item => item.slug === selectedSlug)
+  const selectedDevice = devices.find(item => item.device_id === deviceId)
+  const activateDisabled = !scenario || !activationEnabled || !acknowledged || !scenario.activation_available || scenario.active || working
+
+  async function runAction(action: 'activate' | 'deactivate' | 'verify') {
+    if (!scenario || !deviceId) return
+    setWorking(true)
+    setError('')
+    setMessage('')
+    if (action === 'verify') setVerification(null)
+    try {
+      const response = await fetch(`/api/security/scenarios/${encodeURIComponent(scenario.slug)}/${action}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(action === 'activate'
+          ? { device_id: deviceId, configuration: scenario.slug === 'exposed-unnecessary-service' ? { service } : {} }
+          : { device_id: deviceId }),
+      })
+      const result = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(result.detail ?? `${action} request failed.`)
+      if (action === 'verify') {
+        setVerification(result)
+        setMessage(result.status ? `Verification result: ${String(result.status).replace(/_/g, ' ')}.` : 'Verification completed.')
+      } else {
+        setMessage(action === 'activate' ? 'Scenario activated for this device.' : 'Scenario deactivated and reset.')
+      }
+      setRefreshKey(value => value + 1)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : `${action} request failed.`)
+    } finally {
+      setWorking(false)
+    }
+  }
+
+  return <>
+    <div className="page-heading security-heading"><div><div className="eyebrow"><span>TRAINING / ASSESSMENT</span><i /> ISOLATED LAB ONLY</div><h1>Vulnerability scenarios<span>.</span></h1><p>Choose one device and one scenario. Verification uses independent evidence; inventory flags alone are not findings.</p></div><div className="date-chip"><span className={activationEnabled ? 'live-tiny' : 'offline-dot'} /> {activationEnabled ? 'RUNTIME ENABLED' : 'RUNTIME DISABLED'}</div></div>
+    {error && <div className="api-warning" role="alert">{error}</div>}
+    <section className="security-scope panel">
+      <div><span className="section-kicker">SCOPED ASSESSMENT</span><h2>Single-device workspace</h2><p>Actions are limited to the selected camera or NVR in this local range. No host input or bulk execution is available.</p></div>
+      <label className="field-label">DEVICE<select aria-label="Scenario device" value={deviceId} disabled={loading || devices.length === 0} onChange={event => { setDeviceId(event.target.value); setSelectedSlug(''); setVerification(null); setMessage(''); setAcknowledged(false) }}>{devices.map(device => <option key={device.device_id} value={device.device_id}>{device.device_id} · {device.profile_label} · {device.status}</option>)}</select></label>
+    </section>
+    <section className="scenario-workspace">
+      <div className="panel scenario-panel">
+        <div className="panel-heading"><div><span className="section-kicker">SCENARIO CATALOG</span><h3>Assessment setup</h3></div><span className="tag neutral">{scenarios.length.toString().padStart(2, '0')} OPTIONS</span></div>
+        <label className="field-label">SCENARIO<select aria-label="Security scenario" value={selectedSlug} disabled={!scenarios.length} onChange={event => { setSelectedSlug(event.target.value); setVerification(null); setMessage(''); setAcknowledged(false) }}>{scenarios.map(item => <option key={item.slug} value={item.slug}>{item.title}</option>)}</select></label>
+        {scenario ? <>
+           <div className="scenario-title-row"><div><span className={`scenario-severity severity-${scenario.severity.toLowerCase()}`}>{scenario.severity}</span><h2>{scenario.title}</h2></div><span className={`scenario-state ${scenario.active ? 'state-active' : scenario.runtime_capable ? 'state-idle' : 'state-blocked'}`}>{scenario.active ? 'ACTIVE' : scenario.stored_active ? 'STORED / RUNTIME OFF' : scenario.runtime_capable ? 'INACTIVE' : 'BLOCKED'}</span></div>
+          <p className="scenario-description">{scenario.description}</p>
+          {!scenario.runtime_capable && <div className="scenario-blocked" role="status"><strong>Blocked in this phase</strong><span>{scenario.unavailable_reason ?? 'Requires an isolated network plane; no database-only simulation is available.'}</span></div>}
+          {scenario.runtime_capable && !scenario.activation_available && <div className="scenario-blocked" role="status"><strong>Activation unavailable for this device</strong><span>{scenario.unavailable_reason}</span></div>}
+          <div className="scenario-control-grid">
+            <div className="scenario-action-card">
+              <span className="section-kicker">CONTROL</span>
+              {scenario.slug === 'exposed-unnecessary-service' && <label className="field-label service-select-label">SERVICE TO EXPOSE<select aria-label="Service to expose" value={service} onChange={event => setService(event.target.value as typeof service)}>{['http', 'https', 'rtsp', 'onvif', 'events'].map(value => <option value={value} key={value}>{value.toUpperCase()}</option>)}</select></label>}
+              <label className="lab-ack"><input type="checkbox" checked={acknowledged} onChange={event => setAcknowledged(event.target.checked)} /><span>I confirm this is an isolated lab device and authorize this scenario for the selected device.</span></label>
+              <p className="activation-gate">{!acknowledged ? 'Activation is disabled until the isolated-lab acknowledgement is checked.' : !activationEnabled ? 'Activation is disabled by the backend. Enable the isolated-lab runtime before proceeding.' : 'Acknowledged. Only this selected device can be affected.'}</p>
+               <div className="scenario-buttons"><button className="device-action scenario-activate" disabled={activateDisabled} onClick={() => void runAction('activate')}>{working ? 'Working…' : 'Activate scenario'}</button><button className="device-action scenario-reset" disabled={!(scenario.active || scenario.stored_active) || working} onClick={() => void runAction('deactivate')}>Deactivate / reset</button><button className="device-action scenario-verify" disabled={working} onClick={() => void runAction('verify')}>Verify with evidence</button></div>
+            </div>
+            <div className="scenario-facts">
+              <ScenarioFact title="PRECONDITIONS" content={scenario.preconditions} />
+              <ScenarioFact title="ACTUAL BEHAVIOR" content={scenario.actual_behavior} />
+              <ScenarioFact title="DETECTION METHOD" content={scenario.detection_evidence} />
+              <ScenarioFact title="EXPECTED RESULT" content={scenario.expected_result} />
+              <ScenarioFact title="REMEDIATION" content={scenario.remediation} />
+              <ScenarioFact title="RESET / CLEANUP" content={scenario.reset} />
+            </div>
+          </div>
+          {message && <p className="scenario-message" role="status">{message}</p>}
+          {verification && <section className="verification-evidence" aria-label="Verification evidence"><div className="panel-heading"><div><span className="section-kicker">INDEPENDENT CHECK</span><h3>Verification evidence</h3></div><span className={`tag ${verification.verified ? 'healthy' : 'neutral'}`}>{String(verification.status ?? 'completed').replace(/_/g, ' ').toUpperCase()}</span></div>{verification.evidence ? <pre>{JSON.stringify(verification.evidence, null, 2)}</pre> : <p>{String(verification.reason ?? 'No evidence was returned for this result.')}</p>}</section>}
+        </> : <p className="panel-empty">{loading ? 'Loading device inventory…' : 'Select a device to load its available scenarios.'}</p>}
+      </div>
+    </section>
+    <section className="panel findings-panel">
+      <div className="panel-heading"><div><span className="section-kicker">EVIDENCE-BACKED RECORDS</span><h3>Findings for {selectedDevice?.device_id ?? 'selected device'}</h3></div><span className="tag neutral">{findings.length.toString().padStart(2, '0')} RECORDS</span></div>
+      {findings.length ? <div className="finding-list">{findings.map(finding => <article className="finding-card" key={finding.finding_id}><div className="finding-heading"><div><span className={`scenario-severity severity-${finding.severity.toLowerCase()}`}>{finding.severity}</span><h4>{finding.title}</h4></div><span className="finding-status">{finding.status.replace(/_/g, ' ')}</span></div><p>{finding.description}</p><div className="finding-meta"><span>{finding.finding_id} · {finding.device_id} · {finding.scenario_id}</span><time>{new Date(finding.observed_at).toLocaleString()}</time></div><details><summary>Evidence and remediation</summary><pre>{JSON.stringify(finding.evidence, null, 2)}</pre><p><strong>Remediation:</strong> {finding.remediation}</p></details></article>)}</div> : <div className="findings-empty">No evidence-backed findings for this device. Run an independent verification to create a finding; scenario activation alone is not evidence.</div>}
+    </section>
+    <footer><span>© 2026 SENTINEL CYBER RANGE</span><span>SELECTED DEVICE: {deviceId || 'LOADING'}</span><span>BUILD 0.6.0 · PHASE 6</span></footer>
+  </>
+}
+
+function ScenarioFact({ title, content }: { title: string; content: string | string[] }) {
+  return <div className="scenario-fact"><span>{title}</span>{Array.isArray(content) ? <ul>{content.map(item => <li key={item}>{item}</li>)}</ul> : <p>{content}</p>}</div>
 }
 
 function NvrPage({ nvr, cameras, error, selectedCamera, onSelectCamera, policy, onPolicyChange, onSavePolicy, saving, policyMessage, recordings, recordingError, cameraFilter, onCameraFilter, start, onStart, end, onEnd, selectedRecording, onSelectRecording, snapshotCamera, onSnapshotCamera }: {

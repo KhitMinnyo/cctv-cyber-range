@@ -69,7 +69,6 @@ export default async function globalSetup() {
   const env = {
     ...process.env,
     RTSP_CREDENTIAL_MASTER: master,
-    ENABLE_VULNERABLE_RTSP: 'false',
     CAMERA_CONFIG_DIR: path.join(ROOT, 'config'),
     MEDIAMTX_CONFIG_OUTPUT: path.join(tempDir, 'mediamtx.yml'),
     RTSP_HOST: '127.0.0.1',

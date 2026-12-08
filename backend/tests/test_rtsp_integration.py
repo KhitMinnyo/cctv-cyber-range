@@ -65,7 +65,6 @@ def test_twelve_rtsp_paths_publish_and_enforce_secure_profile_auth(tmp_path, mon
 
     env = os.environ.copy()
     env["RTSP_CREDENTIAL_MASTER"] = master
-    env["ENABLE_VULNERABLE_RTSP"] = "false"
     media_log = (tmp_path / "mediamtx.log").open("w+")
     publisher_log = (tmp_path / "publisher.log").open("w+")
     media = subprocess.Popen([MEDIAMTX_BIN, str(config_path)], env=env, stdout=media_log, stderr=subprocess.STDOUT)

@@ -17,7 +17,7 @@
 | API -> publisher lifecycle control | HMAC-derived bearer token, internal Compose listener, per-camera start/stop allowlist, trusted dashboard-Origin check | Main API has no user auth; any local host process can use the loopback API |
 | Viewer -> RTSP/ONVIF | Unique per-camera viewer identities; WS-Security digest or Basic accepted by ONVIF | Basic/RTSP/ONVIF use HTTP/TCP without TLS; intended only for isolated training use |
 | Device management -> synthetic endpoints | Per-device Basic credentials are PBKDF2-hashed; HTTPS uses a generated self-signed local certificate; anonymous access is read-only for the explicit misconfigured profile | HTTP/HTTPS device paths share emulator listeners/IP; management credential rotation does not rotate RTSP/ONVIF credentials |
-| Vulnerable profile -> lab | Anonymous reads disabled by default; explicit `ENABLE_VULNERABLE_RTSP=true` required | No lab engine yet; environment flag is operator-wide, not per-lab authorization |
+| Vulnerability scenarios -> synthetic devices | Scenarios default disabled; activation requires `ENABLE_SECURITY_SCENARIOS=true`, exact loopback isolation acknowledgement, lab ID, and per-device activation | No user accounts/authorization; any local process can call loopback API. VLAN scenarios are blocked until real network emulation exists |
 | Control API -> Linux networking | Main FastAPI has no Docker socket, no `CAP_NET_ADMIN`, and no arbitrary command API | Network controller is not implemented |
 | Lab -> host/Internet | No host network configuration is changed by current software | No actual egress/host firewall isolation exists in compatibility mode |
 
@@ -28,9 +28,9 @@
 - Device-management passwords are HMAC-derived per device initially and stored as salted PBKDF2 hashes after seed/rotation. Configuration export excludes all credentials. `scripts/show-device-credentials.py` reveals only the initial derived value and cannot recover a rotated password.
 - `scripts/show-camera-credentials.py CAM-xx` prints viewer credentials to the local terminal. Treat terminal history/log capture as sensitive.
 - The API uses HLS Basic credentials internally and proxies manifests/segments. No API response includes the HLS Authorization header.
-- Vulnerable anonymous RTSP is disabled by default and only activated by explicit operator opt-in. Do not use that mode outside a private isolated lab.
+- Vulnerabilities are not active by default. Scenario activation is explicit and per device; MediaMTX external auth permits anonymous RTSP only while the corresponding scenario is active. Do not enable scenarios on a deployment exposed beyond the private loopback lab.
 - ONVIF discovery is unauthenticated by protocol design; ONVIF SOAP device operations require camera credentials.
-- Device profile identities and firmware/banner strings are synthetic. The misconfigured profile exposes only read-only inventory information anonymously; configuration/time/restart/event writes still require Basic credentials.
+- Device profile identities and firmware/banner strings are synthetic. No profile exposes anonymous data by default; the Misconfigured profile's anonymous disclosure exists only while the corresponding explicitly activated scenario is running. Configuration writes are separately scoped by scenario and reset on deactivation.
 
 ## Deployment Boundaries
 

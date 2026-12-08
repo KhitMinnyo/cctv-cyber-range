@@ -20,16 +20,16 @@ def test_manifest_has_unique_rtsp_identities_and_valid_sources(monkeypatch):
     assert all(camera["stream"]["width"] > 0 and camera["stream"]["fps"] > 0 for camera in cameras)
 
 
-def test_anonymous_vulnerable_streams_are_opt_in(monkeypatch):
+def test_anonymous_rtsp_requires_runtime_scenario_authentication(monkeypatch):
     master = "phase2a-test-master-secret-0123456789"
     secure_config = build_config(master)
     assert not any(user["user"] == "any" and any(rule["action"] == "read" for rule in user["permissions"]) for user in secure_config["authInternalUsers"])
     assert all(camera["stream"]["compat_path"] in secure_config["paths"] for camera in load_cameras())
 
-    vulnerable_config = build_config(master, enable_vulnerable=True)
-    anonymous = next(user for user in vulnerable_config["authInternalUsers"] if user["user"] == "any" and any(rule["action"] == "read" for rule in user["permissions"]))
-    assert "cam-03/stream1" not in anonymous["permissions"][0]["path"]
-    assert "cam-01/stream1" in anonymous["permissions"][0]["path"]
+    callback_config = build_config(master, "http://device-emulator:8092/internal/media-auth/scenario-token")
+    assert callback_config["authMethod"] == "http"
+    assert callback_config["authHTTPAddress"].endswith("/scenario-token")
+    assert not any(user["user"] == "any" for user in callback_config["authInternalUsers"])
 
 
 def test_offline_camera_ids_are_not_published():

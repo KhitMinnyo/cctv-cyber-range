@@ -16,3 +16,17 @@ class DeviceServicesInput(BaseModel):
 
 class DeviceRestartInput(BaseModel):
     duration_seconds: int = Field(default=2, ge=1, le=15)
+
+
+class SecurityScenarioActivationInput(BaseModel):
+    device_id: str
+    configuration: dict = Field(default_factory=dict)
+
+
+class SecurityScenarioDeviceInput(BaseModel):
+    device_id: str
+
+
+class SecurityScenarioActivationInput(BaseModel):
+    device_id: str
+    configuration: dict = Field(default_factory=dict)

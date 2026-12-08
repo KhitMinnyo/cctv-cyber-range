@@ -19,7 +19,7 @@ if [[ ! -f "$ROOT/.env" ]]; then
     printf 'OpenSSL is required to generate the private camera credential master key.\n' >&2
     exit 1
   fi
-  printf 'RTSP_CREDENTIAL_MASTER=%s\nENABLE_VULNERABLE_RTSP=false\nCAMERA_OFFLINE_IDS=\nNVR_MAX_STORAGE_BYTES=107374182400\nNVR_RETENTION_DAYS=14\nNVR_SEGMENT_SECONDS=60\n' "$(openssl rand -hex 32)" > "$ROOT/.env"
+  printf 'RTSP_CREDENTIAL_MASTER=%s\nCAMERA_OFFLINE_IDS=\nNVR_MAX_STORAGE_BYTES=107374182400\nNVR_RETENTION_DAYS=14\nNVR_SEGMENT_SECONDS=60\nENABLE_SECURITY_SCENARIOS=false\nSCENARIO_LAB_ISOLATION_ACK=\nSCENARIO_LAB_ID=\n' "$(openssl rand -hex 32)" > "$ROOT/.env"
   chmod 600 "$ROOT/.env"
   printf 'Created a local .env with a random camera credential master key.\n'
 fi

@@ -37,7 +37,7 @@ def test_http_device_information_config_and_service_profile_authentication(monke
     assert first.json()["profile_id"] == "generic_ip_camera"
     assert second.json()["device_id"] == "CAM-02"
     assert wrong_device_password.status_code == 401
-    assert anonymous_misconfigured.status_code == 200
+    assert anonymous_misconfigured.status_code == 401
     assert anonymous_write.status_code == 401
     assert legacy_tls.status_code == 503
     assert secure_http.status_code == 503
@@ -50,19 +50,20 @@ def test_http_device_information_config_and_service_profile_authentication(monke
 def test_device_restart_and_service_state_are_isolated():
     store.set_credentials("CAM-01", *auth("CAM-01"))
     store.set_credentials("CAM-02", *auth("CAM-02"))
+    store.set_credentials("CAM-03", *auth("CAM-03"))
     store.set_services("CAM-01", {"http": False})
     store.set_connected("CAM-02", False)
-
-    with TestClient(app) as client:
-        disabled = client.get("/devices/CAM-01/device/info", auth=auth("CAM-01"))
-        disconnected = client.get("/devices/CAM-02/device/info", auth=auth("CAM-02"))
-        active_peer = client.get("/devices/CAM-05/device/info")
-    assert disabled.status_code == 503
-    assert disconnected.status_code == 503
-    assert active_peer.status_code == 200
-
-    store.set_services("CAM-01", {"http": True})
-    store.set_connected("CAM-02", True)
+    try:
+        with TestClient(app) as client:
+            disabled = client.get("/devices/CAM-01/device/info", auth=auth("CAM-01"))
+            disconnected = client.get("/devices/CAM-02/device/info", auth=auth("CAM-02"))
+            active_peer = client.get("/devices/CAM-03/device/info", auth=auth("CAM-03"))
+        assert disabled.status_code == 503
+        assert disconnected.status_code == 503
+        assert active_peer.status_code == 200
+    finally:
+        store.set_services("CAM-01", {"http": True})
+        store.set_connected("CAM-02", True)
 
 
 def test_device_time_sync_and_credentials_change_persist():

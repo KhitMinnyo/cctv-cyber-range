@@ -2,7 +2,7 @@
 
 An isolated training platform for CCTV security research. It includes a FastAPI/SQLite camera inventory, twelve configured stream identities, MediaMTX RTSP/HLS, a limited ONVIF service, a persistent NVR, a synthetic device behavior service, and a React control-room dashboard.
 
-> **Current scope:** the application/protocol stack now includes an isolated FFmpeg NVR with persistent recordings, playback, retention, and storage limits. This is not yet a full network cyber range: the `10.10.x.x` IP/MAC/VLAN inventory and `config/network.json` describe desired state only; independent interfaces, DHCP, routing, and Kali connectivity are not implemented. Docker deployment and multicast behavior have not been verified on this host. See [development status](docs/DEVELOPMENT_STATUS.md).
+> **Current scope:** the application/protocol stack includes a persistent NVR and an evidence-backed security scenario engine for synthetic device behaviors. This is not yet a full network cyber range: the `10.10.x.x` IP/MAC/VLAN inventory and `config/network.json` describe desired state only; independent interfaces, DHCP, routing, and Kali connectivity are not implemented. Docker deployment and multicast behavior have not been verified on this host. See [development status](docs/DEVELOPMENT_STATUS.md).
 
 ## Quick start
 
@@ -15,7 +15,7 @@ Requirements: Docker Engine with Compose v2 and OpenSSL. `scripts/install.sh` ge
 
 Open <http://localhost:8080>. API documentation is at <http://localhost:8000/docs>.
 
-Use `scripts/show-camera-credentials.py CAM-03` to display a camera's unique RTSP/ONVIF viewer credentials locally. The dashboard plays the MediaMTX HLS rendition of the same FFmpeg-published RTSP stream in browsers with Media Source support. Vulnerable anonymous RTSP reads are disabled by default; set `ENABLE_VULNERABLE_RTSP=true` in the private `.env` only for an explicitly isolated exercise.
+Use `scripts/show-camera-credentials.py CAM-03` to display a camera's unique RTSP/ONVIF viewer credentials locally. The dashboard plays the MediaMTX HLS rendition of the same FFmpeg-published RTSP stream in browsers with Media Source support. Security scenarios default off. To activate one, explicitly set `ENABLE_SECURITY_SCENARIOS=true`, `SCENARIO_LAB_ISOLATION_ACK=ISOLATED_LOOPBACK_LAB`, and a local `SCENARIO_LAB_ID` in `.env`, then activate the selected device/scenario from Vulnerabilities. RTSP anonymous access is enforced dynamically per device by the external MediaMTX auth callback, never by a global anonymous toggle.
 
 Device management credentials are distinct; inspect their initial derived value with `scripts/show-device-credentials.py CAM-03`. The device emulator exposes per-device paths on loopback HTTP port 8092 and HTTPS port 8445. HTTPS uses a generated self-signed certificate. Management credential changes are stored as salted hashes and do not rotate RTSP/ONVIF credentials.
 
@@ -32,7 +32,7 @@ macOS and Docker Desktop can run the web/API/RTSP/HLS/ONVIF, NVR, and synthetic 
 - Seeded twelve-camera SQLite inventory, including unique lab IP/MAC identities across VLAN 10 and 20.
 - Camera list/detail/overview and health API endpoints.
 - Per-camera animated synthetic MJPEG streams with live timestamps and unique camera overlays.
-- Twelve actual RTSP/H.264 generated CCTV scenes with camera labels/timestamps and unique per-camera authentication; optional anonymous vulnerable-profile reads are disabled by default.
+- Twelve actual RTSP/H.264 generated CCTV scenes with camera labels/timestamps and unique per-camera authentication; anonymous RTSP is possible only through explicit per-device scenario activation.
 - Per-camera unique RTSP publisher/viewer usernames and passwords derived from a local master key; resolution/FPS/source/path/PTZ capabilities come from `config/cameras.json`.
 - Camera offline simulation through `CAMERA_OFFLINE_IDS`; API and dashboard status read MediaMTX stream readiness.
 - ONVIF Device/Media SOAP operations, per-camera WS-Security credentials, PTZ simulation on capable profiles, and UDP WS-Discovery.
@@ -41,6 +41,7 @@ macOS and Docker Desktop can run the web/API/RTSP/HLS/ONVIF, NVR, and synthetic 
 - Continuous, timezone-aware scheduled, and decoded-frame motion-triggered policies; recording timeline/search, byte-range playback, RTSP snapshots, retention, storage quota enforcement, and filesystem health reporting.
 - NVR camera indicators report live recorder state rather than the inventory's recording policy flag.
 - Seven synthetic device behavior profiles, persistent per-device configuration/service state, HTTP and HTTPS management, profile-specific authentication/banners, time sync, restart/disconnect, service enable/disable, credential rotation, event journal/SSE, and configuration export/import.
+- Nine controlled security scenarios with explicit lab gating, per-device activation/reset, protocol verification, remediation guidance, and findings created only from observed behavior. VLAN segmentation scenario stays blocked until the real Phase 3 network plane exists.
 - Responsive dark dashboard with API polling, camera search, status/VLAN/recording/motion filters, grid/list views, offline indicators, and device details.
 - Compose services with persistent database, loopback-only port bindings, health checks, restart policies, and container memory limits.
 - Alembic-managed startup migration that adopts the existing unversioned Phase 1 device table without dropping camera records.
@@ -59,4 +60,4 @@ cd ../backend && python3 -m pytest -q
 
 The browser E2E suite requires the backend test dependencies, Playwright Chromium (`cd frontend && npx playwright install chromium`), and a local MediaMTX binary: `MEDIAMTX_BIN=/path/to/mediamtx npm run test:e2e` from `frontend/`.
 
-Architecture and next steps: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/DEVELOPMENT_ROADMAP.md](docs/DEVELOPMENT_ROADMAP.md), and [docs/DEPLOYMENT_MODES.md](docs/DEPLOYMENT_MODES.md). NVR design: [docs/NVR.md](docs/NVR.md). Device behaviors: [docs/DEVICE_BEHAVIOR.md](docs/DEVICE_BEHAVIOR.md). API/security contracts: [docs/API_SPECIFICATION.md](docs/API_SPECIFICATION.md) and [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md). Current verified state: [docs/DEVELOPMENT_STATUS.md](docs/DEVELOPMENT_STATUS.md) and [docs/TESTING.md](docs/TESTING.md).
+Architecture and next steps: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/DEVELOPMENT_ROADMAP.md](docs/DEVELOPMENT_ROADMAP.md), and [docs/DEPLOYMENT_MODES.md](docs/DEPLOYMENT_MODES.md). NVR design: [docs/NVR.md](docs/NVR.md). Device behaviors: [docs/DEVICE_BEHAVIOR.md](docs/DEVICE_BEHAVIOR.md). Scenario behavior/evidence: [docs/VULNERABILITY_ENGINE.md](docs/VULNERABILITY_ENGINE.md). API/security contracts: [docs/API_SPECIFICATION.md](docs/API_SPECIFICATION.md) and [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md). Current verified state: [docs/DEVELOPMENT_STATUS.md](docs/DEVELOPMENT_STATUS.md) and [docs/TESTING.md](docs/TESTING.md).

@@ -2,7 +2,7 @@
 
 ## Docker Compose
 
-Run `./scripts/install.sh`, then `./scripts/start.sh`. The installer checks Docker/Compose, generates a random camera credential master in `.env` if needed, and identifies macOS compatibility mode. Dashboard/API/RTSP/HLS/ONVIF ports bind to loopback. Alembic upgrades run automatically. Use `scripts/show-camera-credentials.py CAM-03` to display local viewer credentials. Vulnerable anonymous RTSP is disabled unless explicitly enabled in `.env`. `./scripts/health-check.sh`, `./scripts/stop.sh`, and `./scripts/backup.sh` are available. `./scripts/reset.sh` asks for exact `RESET` confirmation before removing the Compose database volume.
+Run `./scripts/install.sh`, then `./scripts/start.sh`. The installer checks Docker/Compose, generates a random camera credential master in `.env` if needed, and identifies macOS compatibility mode. Dashboard/API/RTSP/HLS/ONVIF and synthetic device HTTP/HTTPS ports bind to loopback. Alembic upgrades run automatically. Use `scripts/show-camera-credentials.py CAM-03` and `scripts/show-device-credentials.py CAM-03` to display initial local viewer/management credentials. Security scenarios are disabled unless `ENABLE_SECURITY_SCENARIOS=true`, `SCENARIO_LAB_ISOLATION_ACK=ISOLATED_LOOPBACK_LAB`, and a `SCENARIO_LAB_ID` are explicitly set; activate scenarios per device in the dashboard. `./scripts/health-check.sh`, `./scripts/stop.sh`, and `./scripts/backup.sh` are available. `./scripts/reset.sh` asks for exact `RESET` confirmation before removing persistent state and NVR media volumes.
 
 ## Local development
 

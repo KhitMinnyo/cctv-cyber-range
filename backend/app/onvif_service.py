@@ -78,7 +78,7 @@ def camera_online_map():
         state = device_store.get(camera["device_id"])
         rtsp_state = statuses[camera["device_id"]]
         media_available = rtsp_state in {"online", "not_configured"} or bool(state and not state["services"].get("rtsp", False))
-        available[camera["device_id"]] = bool(state and state["connected"] and state["services"].get("onvif", False) and media_available)
+        available[camera["device_id"]] = bool(state and state["connected"] and device_store.scenario_service_enabled(camera["device_id"], "onvif") and media_available)
     return available
 
 
@@ -334,7 +334,7 @@ async def handle_soap(camera_id: str, service: str, request: Request):
     if camera is None:
         raise HTTPException(status_code=404, detail="Camera not found")
     behavior = device_store.get(camera["device_id"])
-    if not behavior or behavior["status"] != "online" or not behavior["services"].get("onvif", False):
+    if not behavior or behavior["status"] != "online" or not device_store.scenario_service_enabled(camera["device_id"], "onvif"):
         raise HTTPException(status_code=503, detail="ONVIF service is disabled or device is unavailable")
     if not camera_online_map().get(camera["device_id"], False):
         raise HTTPException(status_code=503, detail="Camera is offline")

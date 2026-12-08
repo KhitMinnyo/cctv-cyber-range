@@ -1,5 +1,4 @@
 from contextlib import asynccontextmanager
-import os
 import re
 import time
 from typing import Optional
@@ -13,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from .database import SessionLocal, get_db, migrate_database
 from .camera_config import camera_by_id, camera_username
-from .device_models import DeviceCredentialsInput, DeviceProfileInput, DeviceRestartInput, DeviceServicesInput
+from .device_models import DeviceCredentialsInput, DeviceProfileInput, DeviceRestartInput, DeviceServicesInput, SecurityScenarioActivationInput, SecurityScenarioDeviceInput
 from .device_store import DeviceBehaviorStore
 from .models import Device
 from .nvr_client import nvr_camera_states, nvr_json, open_nvr
@@ -21,6 +20,7 @@ from .nvr_models import RecordingPolicyInput
 from .seed import seed_devices
 from .streaming import aggregate_rtsp_status, control_camera_stream, hls_url, onvif_status, onvif_url, proxy_hls, publisher_control_status, rtsp_compat_url, rtsp_control_status, rtsp_statuses, rtsp_url
 from .stream_models import StreamConfiguration, StreamStatus
+from .security_scenarios import SecurityScenarioEngine
 from .video import mjpeg_stream
 
 
@@ -34,6 +34,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="CCTV Cyber Range API", version="0.1.0", lifespan=lifespan)
 device_store = DeviceBehaviorStore()
+security_scenarios = SecurityScenarioEngine(device_store)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:8080", "http://127.0.0.1:8080"],
@@ -58,6 +59,7 @@ def health():
         "rtsp_online": sum(status == "online" for status in statuses.values()),
         "rtsp_expected": len(devices),
         "onvif_status": onvif_status(),
+        "security_scenarios_enabled": security_scenarios.runtime_enabled(),
     }
 
 
@@ -105,7 +107,7 @@ def serialize_device(device: Device, stream_status: str = "not_configured", onvi
         "stream_status": StreamStatus(rtsp=stream_status, hls=hls_state).model_dump(),
         "stream_control_available": control_state == "available",
         "rtsp_username": camera_username(camera_config) if camera_config else None,
-        "rtsp_requires_auth": not (profile == "vulnerable" and os.getenv("ENABLE_VULNERABLE_RTSP", "false").lower() == "true"),
+        "rtsp_requires_auth": not bool(device_store.active_scenario(device.device_id, "anonymous-rtsp")),
         "stream_width": stream.get("width"),
         "stream_height": stream.get("height"),
         "stream_fps": stream.get("fps"),
@@ -452,6 +454,81 @@ def read_device_events(device_id: str, after_id: int = 0, limit: int = 100):
     return device_store.events(device_id, after_id, limit)
 
 
+@app.get("/api/security/scenarios")
+def list_security_scenarios(device_id: Optional[str] = None):
+    if device_id:
+        _device_or_404(device_id)
+    return {"activation_enabled": security_scenarios.runtime_enabled(), "scenarios": security_scenarios.catalog(device_id)}
+
+
+@app.post("/api/security/scenarios/{scenario_id}/activate")
+def activate_security_scenario(scenario_id: str, values: SecurityScenarioActivationInput, request: Request):
+    _trusted_dashboard(request)
+    try:
+        result = security_scenarios.activate(scenario_id, values.device_id, values.configuration)
+        if scenario_id == "exposed-unnecessary-service" and values.configuration.get("service") == "rtsp":
+            try:
+                _rtsp_lifecycle(values.device_id.upper(), True)
+            except HTTPException:
+                security_scenarios.deactivate(scenario_id, values.device_id)
+                raise
+        return result
+    except KeyError as exc:
+        _device_error(exc)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except NotImplementedError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/api/security/scenarios/{scenario_id}/deactivate")
+def deactivate_security_scenario(scenario_id: str, values: SecurityScenarioDeviceInput, request: Request, background_tasks: BackgroundTasks):
+    _trusted_dashboard(request)
+    run = device_store.stored_active_scenario(values.device_id, scenario_id)
+    if not run:
+        raise HTTPException(status_code=404, detail="Active scenario not found")
+    result = security_scenarios.deactivate(scenario_id, values.device_id)
+    reset_rtsp = scenario_id == "anonymous-rtsp" or (scenario_id == "exposed-unnecessary-service" and run["configuration"].get("service") == "rtsp")
+    if reset_rtsp:
+        try:
+            _rtsp_lifecycle(values.device_id.upper(), False)
+            if scenario_id == "anonymous-rtsp":
+                background_tasks.add_task(_finish_device_restart, values.device_id.upper(), 1)
+        except HTTPException as exc:
+            result["cleanup_warning"] = "Scenario authorization was reset, but the publisher could not be stopped"
+            device_store.add_event(values.device_id, "scenario_publisher_cleanup_failed", {"scenario_id": scenario_id, "status_code": exc.status_code})
+    return result
+
+
+@app.post("/api/security/scenarios/{scenario_id}/verify")
+def verify_security_scenario(scenario_id: str, values: SecurityScenarioDeviceInput, request: Request):
+    _trusted_dashboard(request)
+    _device_or_404(values.device_id)
+    try:
+        return security_scenarios.verify(scenario_id, values.device_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Security scenario not found") from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/api/findings")
+def list_security_findings(device_id: Optional[str] = None, status: Optional[str] = None, limit: int = 200):
+    findings = device_store.findings(device_id, limit)
+    if status:
+        findings = [finding for finding in findings if finding["status"] == status]
+    for finding in findings:
+        scenario = security_scenarios.scenarios.get(finding["scenario_id"], {})
+        finding["title"] = scenario.get("title", finding["scenario_id"])
+        finding["description"] = scenario.get("description", "")
+        finding["remediation"] = scenario.get("remediation", "")
+    return findings
+
+
 @app.get("/api/overview")
 def overview(db: Session = Depends(get_db)):
     devices = db.scalars(select(Device)).all()
@@ -472,5 +549,5 @@ def overview(db: Session = Depends(get_db)):
         "network_status": "dashboard-only",
         "active_labs": None,
         "vulnerable_profiles": sum(device.profile == "vulnerable" for device in devices),
-        "security_findings": None,
+        "security_findings": sum(finding["status"] == "verified" for finding in device_store.findings()),
     }

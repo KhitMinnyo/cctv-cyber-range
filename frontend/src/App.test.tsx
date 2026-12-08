@@ -108,12 +108,47 @@ const deviceBehavior = {
 }
 const deviceEvents = [{ id: 1, occurred_at: '2026-06-01T10:00:00Z', event_type: 'configuration_changed' }]
 const deviceExport = { schema_version: 1, devices: [{ device_id: 'CAM-01', profile_id: 'generic_ip_camera', settings: { hostname: 'cam-01', password: 'must-not-export' }, services: deviceBehavior.services, connected: true, credential_password: 'must-not-export' }] }
+const scenarioDevice = { device_id: 'CAM-01', profile_label: 'Generic IP Camera', status: 'online' }
+const exposedScenario = {
+  id: 'SCN-CCTV-005', slug: 'exposed-unnecessary-service', title: 'Unnecessary service exposed',
+  description: 'One profile-supported but disabled service is enabled on a selected device.', severity: 'medium',
+  affected_profiles: ['generic_ip_camera'], preconditions: ['Explicit activation is enabled', 'Service is supported and disabled'],
+  actual_behavior: 'Expose exactly one selected service.', detection_evidence: 'An independent client establishes the protocol session.',
+  expected_result: 'The service is unavailable after reset.', remediation: 'Disable services not required for the device role.',
+  reset: 'Restore the previous per-device service state.', runtime_capable: true, active: false, run_id: null,
+  verification_status: 'not_run', activation_available: true, unavailable_reason: null,
+}
+const vlanScenario = {
+  ...exposedScenario, id: 'SCN-CCTV-008', slug: 'incorrect-vlan-segmentation', title: 'Incorrect VLAN segmentation',
+  description: 'A device is reachable across an unintended VLAN boundary.', severity: 'high', runtime_capable: false,
+  active: false, activation_available: false, unavailable_reason: 'Requires the Phase 3 Linux network plane',
+}
+const verifiedFinding = {
+  finding_id: 'finding-001', scenario_id: 'exposed-unnecessary-service', device_id: 'CAM-01', severity: 'medium',
+  status: 'verified', observed_at: '2026-06-01T10:00:00Z', title: 'Unnecessary service exposed',
+  description: 'An unnecessary service was independently observed.', remediation: 'Disable unneeded services.',
+  evidence: { protocol: 'http', status_code: 200, response_sha256: 'abc123' },
+}
+let scenarioRuntimeEnabled = true
+let scenarioRows: Array<Record<string, unknown>> = []
+let findingRows: typeof verifiedFinding[] = []
 
 beforeEach(() => {
   hlsMock.player = null
   hlsMock.config = null
   hlsMock.sources = []
+  scenarioRuntimeEnabled = true
+  scenarioRows = [{ ...exposedScenario }, { ...vlanScenario }]
+  findingRows = []
   vi.stubGlobal('fetch', vi.fn(async (url: string, options?: RequestInit) => {
+    if (url === '/api/devices') return { ok: true, json: async () => [scenarioDevice] }
+    if (url.startsWith('/api/security/scenarios?')) return { ok: true, json: async () => ({ activation_enabled: scenarioRuntimeEnabled, scenarios: scenarioRows }) }
+    if (url.startsWith('/api/security/scenarios/') && options?.method === 'POST') {
+      if (url.endsWith('/verify')) return { ok: true, json: async () => ({ scenario_id: 'exposed-unnecessary-service', device_id: 'CAM-01', scenario_active: true, verified: true, status: 'verified_vulnerable', evidence: { protocol: 'http', status_code: 200, response_sha256: 'abc123' } }) }
+      if (url.endsWith('/deactivate')) return { ok: true, json: async () => ({ run_id: 'run-001', enabled: false }) }
+      return { ok: true, json: async () => ({ run_id: 'run-001', enabled: true }) }
+    }
+    if (url.startsWith('/api/findings?')) return { ok: true, json: async () => findingRows }
     if (url === '/api/nvr/status') return { ok: true, json: async () => nvrStatus }
     if (url.startsWith('/api/nvr/recordings?')) return { ok: true, json: async () => recordings }
     if (url.includes('/policy') && options?.method === 'PUT') return { ok: true, json: async () => policy }
@@ -321,5 +356,78 @@ describe('camera inventory controls', () => {
       if (originalRevoke) Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: originalRevoke })
       else delete (URL as unknown as { revokeObjectURL?: unknown }).revokeObjectURL
     }
+  })
+})
+
+describe('Phase 6 security assessment', () => {
+  async function openVulnerabilities() {
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Vulnerabilities' }))
+    expect(await screen.findByRole('heading', { name: /Vulnerability scenarios/ })).toBeInTheDocument()
+  }
+
+  it('requires the isolated-lab acknowledgement and sends the constrained activation configuration', async () => {
+    await openVulnerabilities()
+    const activation = screen.getByRole('button', { name: 'Activate scenario' })
+    expect(activation).toBeDisabled()
+    fireEvent.click(screen.getByRole('checkbox', { name: /I confirm this is an isolated lab device/ }))
+    expect(activation).toBeEnabled()
+    fireEvent.change(screen.getByRole('combobox', { name: 'Service to expose' }), { target: { value: 'https' } })
+    fireEvent.click(activation)
+    await screen.findByText('Scenario activated for this device.')
+    expect(fetch).toHaveBeenCalledWith('/api/security/scenarios/exposed-unnecessary-service/activate', expect.objectContaining({
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ device_id: 'CAM-01', configuration: { service: 'https' } }),
+    }))
+    expect(screen.getByRole('combobox', { name: 'Service to expose' }).querySelectorAll('option')).toHaveLength(5)
+  })
+
+  it('keeps activation disabled when the backend isolated-lab runtime is off', async () => {
+    scenarioRuntimeEnabled = false
+    await openVulnerabilities()
+    fireEvent.click(screen.getByRole('checkbox', { name: /I confirm this is an isolated lab device/ }))
+    expect(screen.getByRole('button', { name: 'Activate scenario' })).toBeDisabled()
+    expect(screen.getByText(/Activation is disabled by the backend/)).toBeInTheDocument()
+    expect(fetch).not.toHaveBeenCalledWith('/api/security/scenarios/exposed-unnecessary-service/activate', expect.anything())
+  })
+
+  it('shows verification response evidence without treating scenario metadata as verification', async () => {
+    await openVulnerabilities()
+    expect(screen.queryByText('Verification evidence')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Verify with evidence' }))
+    expect(await screen.findByRole('heading', { name: 'Verification evidence' })).toBeInTheDocument()
+    expect(screen.getByText(/response_sha256/)).toBeInTheDocument()
+    expect(screen.getAllByText(/verified vulnerable/i).length).toBeGreaterThan(0)
+    expect(fetch).toHaveBeenCalledWith('/api/security/scenarios/exposed-unnecessary-service/verify', expect.objectContaining({
+      method: 'POST', body: JSON.stringify({ device_id: 'CAM-01' }),
+    }))
+  })
+
+  it('sends an explicit deactivation and reset request for an active scenario', async () => {
+    scenarioRows = [{ ...exposedScenario, active: true, run_id: 'run-001' }, { ...vlanScenario }]
+    await openVulnerabilities()
+    expect(screen.getByText('ACTIVE')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Deactivate / reset' }))
+    expect(await screen.findByText('Scenario deactivated and reset.')).toBeInTheDocument()
+    expect(fetch).toHaveBeenCalledWith('/api/security/scenarios/exposed-unnecessary-service/deactivate', expect.objectContaining({
+      method: 'POST', body: JSON.stringify({ device_id: 'CAM-01' }),
+    }))
+  })
+
+  it('marks VLAN segmentation as blocked and never offers it as an activatable scenario', async () => {
+    await openVulnerabilities()
+    fireEvent.change(screen.getByRole('combobox', { name: 'Security scenario' }), { target: { value: 'incorrect-vlan-segmentation' } })
+    expect(screen.getByText('Blocked in this phase')).toBeInTheDocument()
+    expect(screen.getByText(/Requires the Phase 3 Linux network plane/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('checkbox', { name: /I confirm this is an isolated lab device/ }))
+    expect(screen.getByRole('button', { name: 'Activate scenario' })).toBeDisabled()
+  })
+
+  it('loads evidence-backed findings scoped to the selected device', async () => {
+    findingRows = [verifiedFinding]
+    await openVulnerabilities()
+    expect(await screen.findByText('finding-001', { exact: false })).toBeInTheDocument()
+    expect(screen.getByText(/response_sha256/)).toBeInTheDocument()
+    expect(fetch).toHaveBeenCalledWith('/api/findings?device_id=CAM-01&limit=50')
   })
 })

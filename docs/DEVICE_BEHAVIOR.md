@@ -22,7 +22,7 @@ Each device has its own persistent row in `device-behavior.sqlite3`, including p
 | Legacy IP Camera | HTTP only | HTTPS is disabled; service response remains synthetic |
 | Secure IP Camera | HTTPS only | HTTP is disabled; Basic auth required |
 | PTZ Camera | HTTP and HTTPS | Advertises PTZ and exposes the existing simulated ONVIF PTZ operations |
-| Misconfigured Camera | HTTP only | Anonymous read-only device info/services; configuration writes still require authentication |
+| Misconfigured Camera | HTTP only | Intentionally weaker service posture; unauthenticated data/config access is still disabled unless a Phase 6 scenario is activated |
 | DVR/NVR Device | HTTP and HTTPS | Recorder-device identity; actual recording is provided by the separate Phase 4 NVR |
 
 Every device endpoint reports a synthetic service banner and device/firmware metadata. `/device/config`, `/device/time`, `/services`, `/health`, `/device/restart`, `/events`, and `/events/stream` provide protocol responses. Settings include hostname, display name, manufacturer/model/firmware metadata, location, timezone, NTP host, and daylight-saving flag. Time sync accepts timezone-aware timestamps and is bounded to one year of offset. Events are available as a persistent JSON journal and authenticated Server-Sent Events.
@@ -43,6 +43,6 @@ Write endpoints require a trusted local dashboard Origin. The existing API has n
 
 ## Verification And Boundaries
 
-Native independent HTTP and HTTPS clients verify secure/legacy transport behavior, Basic auth isolation, anonymous read-only misconfiguration, service banners, profile-specific data, lifecycle availability, events, and the DVR/NVR identity. Store/API tests verify profile coverage, persistence, import validation, service/credential isolation, and RTSP publisher lifecycle hooks. ONVIF tests verify per-device service availability and the existing independent Zeep client.
+Native independent HTTP and HTTPS clients verify secure/legacy transport behavior, Basic auth isolation, default-off misconfiguration, service banners, profile-specific data, lifecycle availability, events, and the DVR/NVR identity. Store/API tests verify profile coverage, persistence, import validation, service/credential isolation, and RTSP publisher lifecycle hooks. Phase 6 scenarios separately verify anonymous disclosure while active and denial after reset. ONVIF tests verify per-device service availability and the existing independent Zeep client.
 
 The emulator gives distinct device identities and service behavior, but does not create separate network namespaces or IP interfaces. “Network disconnect” denies the device protocol endpoints and stops the camera's RTSP publisher. Actual L2/L3 disconnection requires Phase 3. Device credentials, banners, and behavior are synthetic training values; no proprietary firmware or vendor-specific management protocol compatibility is claimed.

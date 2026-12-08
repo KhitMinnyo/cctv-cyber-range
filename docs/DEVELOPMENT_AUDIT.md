@@ -34,7 +34,7 @@ Implement camera source configuration and unique RTSP reader/publisher identitie
 ### Phase 2A Changes and Validation
 
 - `config/cameras.json` now drives seed attributes, per-camera RTSP paths, source pattern/hue, resolution/FPS, PTZ capability, and ONVIF response details.
-- RTSP publisher/viewer credentials are unique per camera and role, derived from a 64-hex local master key. Anonymous vulnerable-profile reads require explicit opt-in; offline simulation uses `CAMERA_OFFLINE_IDS`.
+- RTSP publisher/viewer credentials are unique per camera and role, derived from a 64-hex local master key. At the Phase 2A reassessment, anonymous vulnerable-profile reads used an operator-wide opt-in; Phase 6 replaces that with explicit per-device scenario activation through MediaMTX external auth. Offline simulation uses `CAMERA_OFFLINE_IDS`.
 - The UI now plays authenticated HLS from MediaMTX through a same-origin API proxy; the proxy keeps camera passwords out of frontend/API response data and rewrites MediaMTX playlist segment URLs.
 - RTSP and ONVIF status are reported separately from API health. ONVIF SOAP uses per-camera WS-Security UsernameToken digest/Basic auth; UDP discovery supports Probe/Resolve; PTZ is simulated only for selected manifest cameras.
 - Verified native MediaMTX/FFmpeg, HLS proxy, offline transition, ONVIF SOAP via independent `onvif-zeep`, and UDP Probe via the independent `WSDiscovery` parser. Compose and Docker multicast remain unverified because Docker is absent.

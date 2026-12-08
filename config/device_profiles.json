@@ -49,7 +49,7 @@
     "misconfigured_camera": {
       "label": "Misconfigured Camera",
       "http_policy": "http_only",
-      "anonymous_read": true,
+      "anonymous_read": false,
       "ptz": false,
       "capabilities": ["http", "rtsp", "onvif", "events"],
       "services": {"http": true, "https": false, "rtsp": true, "onvif": true, "events": true},

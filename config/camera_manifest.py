@@ -80,3 +80,8 @@ def device_management_username(device_id: str) -> str:
 def device_management_password(device_id: str, master: Optional[str] = None) -> str:
     master = master or os.getenv("RTSP_CREDENTIAL_MASTER", "")
     return derive_password(master, device_id, "device-management")
+
+
+def media_auth_callback_password(master: Optional[str] = None) -> str:
+    master = master or os.getenv("RTSP_CREDENTIAL_MASTER", "")
+    return derive_password(master, "mediamtx-auth", "callback")

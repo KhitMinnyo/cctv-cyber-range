@@ -9,12 +9,14 @@ import secrets
 import sqlite3
 from typing import Optional
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from uuid import uuid4
 
 from .camera_config import load_cameras
 from camera_manifest import device_management_password, device_management_username
 
 
 PROFILE_PATH = Path(os.getenv("CAMERA_CONFIG_DIR", Path(__file__).resolve().parents[2] / "config")) / "device_profiles.json"
+SCENARIO_PATH = PROFILE_PATH.with_name("security_scenarios.json")
 PASSWORD_ITERATIONS = 160_000
 SERVICES = {"http", "https", "rtsp", "onvif", "events"}
 SETTINGS = {"hostname", "name", "manufacturer", "model", "firmware", "location", "timezone", "ntp_server", "daylight_savings"}
@@ -92,6 +94,36 @@ class DeviceBehaviorStore:
                     details_json TEXT NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS ix_device_events_device_id ON device_events(device_id, id);
+                CREATE TABLE IF NOT EXISTS security_scenario_runs (
+                    run_id TEXT PRIMARY KEY,
+                    scenario_id TEXT NOT NULL,
+                    device_id TEXT NOT NULL,
+                    enabled INTEGER NOT NULL,
+                    scope_id TEXT NOT NULL,
+                    configuration_json TEXT NOT NULL,
+                    baseline_settings_json TEXT,
+                    activated_at TEXT NOT NULL,
+                    disabled_at TEXT,
+                    reset_at TEXT,
+                    verification_status TEXT NOT NULL DEFAULT 'not_verified',
+                    verified_at TEXT,
+                    evidence_json TEXT NOT NULL DEFAULT '{}'
+                );
+                CREATE INDEX IF NOT EXISTS ix_scenario_runs_device_active
+                    ON security_scenario_runs(device_id, enabled, scenario_id);
+                CREATE TABLE IF NOT EXISTS security_findings (
+                    finding_id TEXT PRIMARY KEY,
+                    run_id TEXT NOT NULL,
+                    scenario_id TEXT NOT NULL,
+                    device_id TEXT NOT NULL,
+                    severity TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    evidence_json TEXT NOT NULL,
+                    observed_at TEXT NOT NULL,
+                    resolved_at TEXT
+                );
+                CREATE INDEX IF NOT EXISTS ix_security_findings_status
+                    ON security_findings(status, observed_at);
                 """
             )
             for device_id, device in self.devices.items():
@@ -218,6 +250,40 @@ class DeviceBehaviorStore:
         device = self.get(device_id)
         return bool(device and device["status"] == "online" and device["services"].get(service, False))
 
+    @staticmethod
+    def scenarios_enabled():
+        return (
+            os.getenv("ENABLE_SECURITY_SCENARIOS", "false").lower() == "true"
+            and os.getenv("SCENARIO_LAB_ISOLATION_ACK", "") == "ISOLATED_LOOPBACK_LAB"
+            and bool(os.getenv("SCENARIO_LAB_ID", "").strip())
+        )
+
+    def active_scenario(self, device_id: str, scenario_id: str):
+        if not self.scenarios_enabled():
+            return None
+        return self.stored_active_scenario(device_id, scenario_id)
+
+    def stored_active_scenario(self, device_id: str, scenario_id: str):
+        with self.connect() as connection:
+            row = connection.execute(
+                "SELECT * FROM security_scenario_runs WHERE device_id = ? AND scenario_id = ? AND enabled = 1 ORDER BY activated_at DESC LIMIT 1",
+                (device_id.upper(), scenario_id),
+            ).fetchone()
+        return self._scenario_run(row)
+
+    def scenario_service_enabled(self, device_id: str, service: str):
+        device = self.get(device_id)
+        if not device:
+            return False
+        if device["services"].get(service, False):
+            return True
+        exposed = self.active_scenario(device_id, "exposed-unnecessary-service")
+        if exposed and exposed["configuration"].get("service") == service:
+            return True
+        if service == "http" and self.active_scenario(device_id, "insecure-http-management"):
+            return True
+        return False
+
     def authenticate(self, device_id: str, username: str, password: str) -> bool:
         with self.connect() as connection:
             row = connection.execute("SELECT credential_username, credential_salt, credential_hash FROM device_behavior WHERE device_id = ?", (device_id.upper(),)).fetchone()
@@ -251,6 +317,134 @@ class DeviceBehaviorStore:
                 (device_id.upper(), max(0, after_id), min(max(1, limit), 500)),
             ).fetchall()
         return [{"id": row["id"], "device_id": row["device_id"], "occurred_at": row["occurred_at"], "event_type": row["event_type"], "details": json.loads(row["details_json"])} for row in rows]
+
+    @staticmethod
+    def _scenario_run(row):
+        if not row:
+            return None
+        result = dict(row)
+        result["enabled"] = bool(result["enabled"])
+        result["configuration"] = json.loads(result.pop("configuration_json"))
+        result["evidence"] = json.loads(result.pop("evidence_json"))
+        result["baseline_settings"] = json.loads(result.pop("baseline_settings_json")) if result.get("baseline_settings_json") else None
+        result.pop("baseline_settings_json", None)
+        return result
+
+    def latest_scenario_run(self, device_id: str, scenario_id: str):
+        with self.connect() as connection:
+            row = connection.execute(
+                "SELECT * FROM security_scenario_runs WHERE device_id = ? AND scenario_id = ? ORDER BY activated_at DESC LIMIT 1",
+                (device_id.upper(), scenario_id),
+            ).fetchone()
+        return self._scenario_run(row)
+
+    def active_scenarios(self, device_id: Optional[str] = None):
+        query = "SELECT * FROM security_scenario_runs WHERE enabled = 1"
+        parameters = []
+        if device_id:
+            query += " AND device_id = ?"
+            parameters.append(device_id.upper())
+        query += " ORDER BY activated_at DESC"
+        with self.connect() as connection:
+            rows = connection.execute(query, parameters).fetchall()
+        return [self._scenario_run(row) for row in rows]
+
+    def scenario_runs(self, device_id: Optional[str] = None, limit=200):
+        query = "SELECT * FROM security_scenario_runs"
+        parameters = []
+        if device_id:
+            query += " WHERE device_id = ?"
+            parameters.append(device_id.upper())
+        query += " ORDER BY activated_at DESC LIMIT ?"
+        parameters.append(min(max(1, limit), 500))
+        with self.connect() as connection:
+            rows = connection.execute(query, parameters).fetchall()
+        return [self._scenario_run(row) for row in rows]
+
+    def activate_scenario(self, scenario_id: str, device_id: str, scope_id: str, configuration=None, baseline_settings=None):
+        normalized = device_id.upper()
+        if normalized not in self.devices:
+            raise KeyError(device_id)
+        if not scope_id or len(scope_id) > 80:
+            raise ValueError("An isolated lab scope ID is required")
+        if self.stored_active_scenario(normalized, scenario_id):
+            raise ValueError("Scenario is already active for this device")
+        with self.connect() as connection:
+            other = connection.execute("SELECT scenario_id FROM security_scenario_runs WHERE device_id = ? AND enabled = 1 LIMIT 1", (normalized,)).fetchone()
+        if other:
+            raise ValueError("Reset the active device scenario before enabling another")
+        run_id = uuid4().hex
+        with self.connect() as connection:
+            connection.execute(
+                """INSERT INTO security_scenario_runs
+                (run_id, scenario_id, device_id, enabled, scope_id, configuration_json,
+                 baseline_settings_json, activated_at, verification_status, evidence_json)
+                VALUES (?, ?, ?, 1, ?, ?, ?, ?, 'not_verified', '{}')""",
+                (run_id, scenario_id, normalized, scope_id, json.dumps(configuration or {}), json.dumps(baseline_settings) if baseline_settings is not None else None, iso()),
+            )
+            self._event(connection, normalized, "scenario_activated", {"scenario_id": scenario_id, "run_id": run_id, "scope_id": scope_id})
+        return next(run for run in self.scenario_runs(normalized) if run["run_id"] == run_id)
+
+    def deactivate_scenario(self, scenario_id: str, device_id: str):
+        normalized = device_id.upper()
+        run = self.stored_active_scenario(normalized, scenario_id)
+        if not run:
+            raise KeyError("Active scenario not found")
+        with self.connect() as connection:
+            if run["baseline_settings"] is not None:
+                connection.execute(
+                    "UPDATE device_behavior SET settings_json = ?, updated_at = ? WHERE device_id = ?",
+                    (json.dumps(run["baseline_settings"]), iso(), normalized),
+                )
+            connection.execute(
+                "UPDATE security_scenario_runs SET enabled = 0, disabled_at = ?, reset_at = ? WHERE run_id = ?",
+                (iso(), iso(), run["run_id"]),
+            )
+            connection.execute(
+                "UPDATE security_findings SET status = 'resolved', resolved_at = ? WHERE run_id = ? AND status = 'verified'",
+                (iso(), run["run_id"]),
+            )
+            self._event(connection, normalized, "scenario_reset", {"scenario_id": scenario_id, "run_id": run["run_id"]})
+        return next(item for item in self.scenario_runs(normalized) if item["run_id"] == run["run_id"])
+
+    def record_scenario_verification(self, scenario_id: str, device_id: str, passed: bool, evidence: dict, severity: str):
+        normalized = device_id.upper()
+        active_run = self.active_scenario(normalized, scenario_id)
+        run = active_run
+        run = run or self.latest_scenario_run(normalized, scenario_id)
+        if not run:
+            return {"status": "baseline", "findings": self.findings(device_id=normalized)}
+        vulnerable_state = bool(active_run) if passed else not bool(active_run)
+        status = "verified" if passed and active_run else "remediated" if passed else "still_vulnerable" if not active_run else "not_verified"
+        now = iso()
+        with self.connect() as connection:
+            connection.execute(
+                "UPDATE security_scenario_runs SET verification_status = ?, verified_at = ?, evidence_json = ? WHERE run_id = ?",
+                (status, now if vulnerable_state else None, json.dumps(evidence, sort_keys=True), run["run_id"]),
+            )
+            self._event(connection, normalized, "scenario_verified" if vulnerable_state else "scenario_remediated_check", {"scenario_id": scenario_id, "status": status})
+            if vulnerable_state:
+                existing = connection.execute("SELECT finding_id FROM security_findings WHERE run_id = ? AND status = 'verified' LIMIT 1", (run["run_id"],)).fetchone()
+                if existing:
+                    connection.execute("UPDATE security_findings SET evidence_json = ?, observed_at = ? WHERE finding_id = ?", (json.dumps(evidence, sort_keys=True), now, existing["finding_id"]))
+                else:
+                    connection.execute(
+                        "INSERT INTO security_findings(finding_id, run_id, scenario_id, device_id, severity, status, evidence_json, observed_at) VALUES (?, ?, ?, ?, ?, 'verified', ?, ?)",
+                        (uuid4().hex, run["run_id"], scenario_id, normalized, severity, json.dumps(evidence, sort_keys=True), now),
+                    )
+        return {"status": status, "findings": self.findings(device_id=normalized)}
+
+    def findings(self, device_id: Optional[str] = None, limit=200):
+        query = "SELECT * FROM security_findings"
+        parameters = []
+        if device_id:
+            query += " WHERE device_id = ?"
+            parameters.append(device_id.upper())
+        query += " ORDER BY observed_at DESC LIMIT ?"
+        parameters.append(min(max(1, limit), 500))
+        with self.connect() as connection:
+            rows = connection.execute(query, parameters).fetchall()
+        return [{**dict(row), "evidence": json.loads(row["evidence_json"])} for row in rows]
 
     def update_settings(self, device_id: str, values: dict):
         normalized = device_id.upper()

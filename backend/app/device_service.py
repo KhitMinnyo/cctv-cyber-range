@@ -1,6 +1,8 @@
 import asyncio
 import base64
 from datetime import datetime
+import hmac
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -10,9 +12,9 @@ from urllib.parse import quote
 
 import uvicorn
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
-from .camera_config import camera_by_id
+from .camera_config import camera_by_id, camera_password, camera_username, control_api_password, load_cameras, media_auth_callback_password
 from .device_store import DeviceBehaviorStore
 
 
@@ -31,6 +33,35 @@ def _basic_credentials(request: Request):
         return None
 
 
+def media_auth_allowed(payload: dict) -> bool:
+    action = payload.get("action")
+    username = payload.get("user") or ""
+    password = payload.get("password") or ""
+    if action == "api":
+        return hmac.compare_digest(username, "range-control") and hmac.compare_digest(password, control_api_password())
+    if action not in {"read", "publish"}:
+        return False
+    paths = {camera["stream"]["path"]: camera for camera in load_cameras()}
+    paths.update({camera["stream"]["compat_path"]: camera for camera in load_cameras()})
+    camera = paths.get(payload.get("path", "").strip("/"))
+    if not camera:
+        return False
+    device_id = camera["device_id"]
+    device = store.get(device_id)
+    if not device or device["status"] != "online" or not store.scenario_service_enabled(device_id, "rtsp"):
+        return False
+    if action == "publish":
+        return hmac.compare_digest(username, camera_username(camera, "publisher")) and hmac.compare_digest(password, camera_password(camera, "publisher"))
+
+    if username == camera_username(camera) and hmac.compare_digest(password, camera_password(camera, "viewer")):
+        return True
+    anonymous_scenario = store.active_scenario(device_id, "anonymous-rtsp")
+    exposed_scenario = store.active_scenario(device_id, "exposed-unnecessary-service")
+    if anonymous_scenario and not username and not password:
+        return True
+    return bool(exposed_scenario and exposed_scenario["configuration"].get("service") == "rtsp" and username == camera_username(camera) and hmac.compare_digest(password, camera_password(camera, "viewer")))
+
+
 def _device_request(device_id: str, request: Request, require_auth=True, event_service=False):
     device = store.get(device_id)
     if not device:
@@ -41,20 +72,35 @@ def _device_request(device_id: str, request: Request, require_auth=True, event_s
     profile = store.profile_definition(device["profile_id"])
     scheme = request.url.scheme
     service_name = "https" if scheme == "https" else "http"
-    if not device["services"].get(service_name, False):
+    insecure_http = bool(store.active_scenario(device_id, "insecure-http-management"))
+    if not store.scenario_service_enabled(device_id, service_name):
         raise HTTPException(status_code=503, detail=f"{service_name.upper()} management is disabled")
-    if profile["http_policy"] == "https_only" and scheme != "https":
+    if profile["http_policy"] == "https_only" and scheme != "https" and not insecure_http:
         raise HTTPException(status_code=426, detail="This profile requires HTTPS", headers={"Upgrade": "TLS/1.2"})
     if profile["http_policy"] == "http_only" and scheme == "https":
         raise HTTPException(status_code=400, detail="This profile does not implement HTTPS")
-    if event_service and not device["services"].get("events", False):
+    if event_service and not store.scenario_service_enabled(device_id, "events"):
         raise HTTPException(status_code=404, detail="Event service is disabled")
 
     path = request.url.path.rsplit("/", 1)[-1]
     public_read = profile["anonymous_read"] and request.method == "GET" and path in {"", "info", "services", "health"}
-    if require_auth and not public_read:
+    scenario_read = (
+        request.method == "GET" and path == "config" and bool(store.active_scenario(device_id, "information-disclosure"))
+        or request.method == "GET" and path == "info" and scheme == "http" and insecure_http
+        or request.method == "GET" and path == "config" and device_id.upper() == "NVR-01" and bool(store.active_scenario(device_id, "insecure-nvr-configuration"))
+    )
+    weak_write = request.method == "PUT" and path == "config" and bool(store.active_scenario(device_id, "weak-device-configuration"))
+    if require_auth and not public_read and not scenario_read and not weak_write:
         credentials = _basic_credentials(request)
-        if not credentials or not store.authenticate(device_id, credentials[0], credentials[1]):
+        authenticated = bool(credentials and store.authenticate(device_id, credentials[0], credentials[1]))
+        if credentials and not authenticated:
+            default_credentials = store.active_scenario(device_id, "default-credentials")
+            weak_credentials = store.active_scenario(device_id, "weak-authentication")
+            authenticated = bool(
+                (default_credentials and credentials == ["admin", "admin123"])
+                or (weak_credentials and credentials == ["operator", "camera1"])
+            )
+        if not authenticated:
             raise HTTPException(status_code=401, detail="Device authentication required", headers={"WWW-Authenticate": f"Basic realm=synthetic-device-{device_id}"})
     return device
 
@@ -80,6 +126,28 @@ def health():
     return {"status": "ok", "service": "device-emulator", "devices": len(devices), "online": sum(device["status"] == "online" for device in devices)}
 
 
+@app.post("/internal/media-auth/{token}")
+async def mediamtx_authentication_callback(token: str, request: Request):
+    expected = media_auth_callback_password()
+    if not hmac.compare_digest(token, expected):
+        raise HTTPException(status_code=404, detail="Not found")
+    peer = request.client.host if request.client else ""
+    try:
+        address = ipaddress.ip_address(peer)
+    except ValueError:
+        raise HTTPException(status_code=403, detail="Internal authentication callback only") from None
+    if not (address.is_private or address.is_loopback):
+        raise HTTPException(status_code=403, detail="Internal authentication callback only")
+    body = await request.body()
+    if len(body) > 32_768:
+        raise HTTPException(status_code=413, detail="Authentication request too large")
+    try:
+        payload = json.loads(body)
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=400, detail="Malformed authentication request") from None
+    return JSONResponse({"authenticated": True}) if media_auth_allowed(payload) else JSONResponse({"authenticated": False}, status_code=401)
+
+
 @app.get("/devices/{device_id}")
 @app.get("/devices/{device_id}/")
 def root(device_id: str, request: Request):
@@ -97,7 +165,7 @@ def device_health(device_id: str, request: Request):
 def device_information(device_id: str, request: Request):
     device = _device_request(device_id, request)
     settings = device["settings"]
-    return {
+    result = {
         "device_id": device["device_id"],
         "device_type": device["device_kind"],
         "profile_id": device["profile_id"],
@@ -112,12 +180,24 @@ def device_information(device_id: str, request: Request):
         "capabilities": device["capabilities"],
         "synthetic_identity": True,
     }
+    if device["device_kind"] == "nvr":
+        result["channel_count"] = len(load_cameras())
+    return result
 
 
 @app.get("/devices/{device_id}/device/config")
 def read_device_configuration(device_id: str, request: Request):
     device = _device_request(device_id, request)
-    return {"device_id": device["device_id"], "settings": device["settings"], "services": device["services"], "updated_at": device["updated_at"]}
+    services = {service: store.scenario_service_enabled(device_id, service) for service in device["services"]}
+    result = {"device_id": device["device_id"], "settings": device["settings"], "services": services, "updated_at": device["updated_at"]}
+    if device["device_kind"] == "nvr":
+        result["nvr"] = {
+            "channel_count": len(load_cameras()),
+            "recording_retention_days": int(os.getenv("NVR_RETENTION_DAYS", "14")),
+            "recording_quota_bytes": int(os.getenv("NVR_MAX_STORAGE_BYTES", str(100 * 1024**3))),
+            "recording_segment_seconds": int(os.getenv("NVR_SEGMENT_SECONDS", "60")),
+        }
+    return result
 
 
 @app.put("/devices/{device_id}/device/config")
@@ -125,6 +205,8 @@ async def update_device_configuration(device_id: str, request: Request):
     _device_request(device_id, request)
     try:
         values = await request.json()
+        if store.active_scenario(device_id, "weak-device-configuration") and set(values) - {"hostname", "ntp_server"}:
+            raise ValueError("The active weak-configuration scenario only allows hostname/NTP changes")
         return store.update_settings(device_id, values)
     except (ValueError, KeyError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -156,14 +238,15 @@ async def sync_device_time(device_id: str, request: Request):
 def services(device_id: str, request: Request):
     device = _device_request(device_id, request)
     camera = camera_by_id(device_id)
+    service_state = {service: store.scenario_service_enabled(device_id, service) for service in device["services"]}
     endpoints = {
-        "http": device["http_url"] if device["services"].get("http") else None,
-        "https": device["https_url"] if device["services"].get("https") else None,
-        "rtsp": camera.get("stream", {}).get("path") if camera and device["services"].get("rtsp") else None,
-        "onvif": f"{os.getenv('ONVIF_PUBLIC_BASE_URL', 'http://localhost:8081')}/{device_id}/onvif/device_service" if camera and device["services"].get("onvif") else None,
-        "events": f"{device['http_url']}/events" if device["services"].get("events") else None,
+        "http": device["http_url"] if service_state.get("http") else None,
+        "https": device["https_url"] if service_state.get("https") else None,
+        "rtsp": camera.get("stream", {}).get("path") if camera and service_state.get("rtsp") else None,
+        "onvif": f"{os.getenv('ONVIF_PUBLIC_BASE_URL', 'http://localhost:8081')}/{device_id}/onvif/device_service" if camera and service_state.get("onvif") else None,
+        "events": f"{device['http_url']}/events" if service_state.get("events") else None,
     }
-    return {"device_id": device_id.upper(), "services": device["services"], "endpoints": endpoints}
+    return {"device_id": device_id.upper(), "services": service_state, "endpoints": endpoints}
 
 
 @app.post("/devices/{device_id}/device/restart", status_code=202)

@@ -29,13 +29,13 @@ def test_seeded_inventory_has_twelve_unique_devices():
     assert next(camera for camera in cameras if camera["id"] == "CAM-03")["rtsp_requires_auth"] is True
 
 
-def test_overview_does_not_present_unimplemented_findings_or_labs_as_zero():
+def test_overview_reports_no_unverified_findings_and_unimplemented_labs():
     with TestClient(app) as client:
         response = client.get("/api/overview")
     overview = response.json()
     assert response.status_code == 200
     assert overview["active_labs"] is None
-    assert overview["security_findings"] is None
+    assert overview["security_findings"] == 0
     assert overview["vulnerable_profiles"] == 9
 
 

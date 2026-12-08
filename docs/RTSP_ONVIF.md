@@ -18,7 +18,7 @@ Each camera has a distinct publisher username, viewer username, and password. Pa
 python3 scripts/show-camera-credentials.py CAM-03
 ```
 
-RTSP readers must use those credentials by default. Vulnerable-profile anonymous reads are disabled unless `ENABLE_VULNERABLE_RTSP=true` is explicitly set in `.env`. Use that option only on the loopback-bound training deployment. `CAMERA_OFFLINE_IDS=CAM-03,CAM-12` in `.env` stops publishers for those cameras; MediaMTX readiness, API status, dashboard status, and overview counts then report the paths offline.
+RTSP readers must use those credentials by default. Anonymous reads are available only through the explicit per-device `anonymous-rtsp` security scenario after the isolated-loopback acknowledgement is enabled. MediaMTX uses an authenticated callback into the device behavior service for each authorization decision. `CAMERA_OFFLINE_IDS=CAM-03,CAM-12` in `.env` stops publishers for those cameras; MediaMTX readiness, API status, dashboard status, and overview counts then report the paths offline.
 
 The API reports per-camera `rtsp_url`, viewer username, `rtsp_status`, configured resolution/FPS, and `rtsp_requires_auth`. `/api/health` separately reports `rtsp_control_api`, aggregate RTSP status, online count, and expected count.
 

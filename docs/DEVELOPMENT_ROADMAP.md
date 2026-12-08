@@ -99,11 +99,15 @@ Do not persist passwords as plaintext. Existing `devices` data must remain reada
 
 ## Phase 6 — Security Scenarios and Vulnerability Findings
 
-- [ ] Scenario-driven profile activation with explicit enable/disable state, cleanup, and safe defaults.
-- [ ] Findings backed by protocol evidence, affected service/device, severity, remediation, and lab reference.
-- [ ] No unsupported CVE labels; use synthetic behaviors unless exact CVE behavior/version is verified.
+- [x] Catalog nine synthetic scenarios with unique IDs, severity, affected profiles, preconditions, actual behavior, evidence criteria, expected outcomes, remediation, and reset steps.
+- [x] Scenario activation requires explicit runtime enablement, exact loopback-lab acknowledgement, lab ID, a trusted dashboard origin, and one configured device.
+- [x] Implement per-device default/weak management credentials, dynamic anonymous RTSP authorization, insecure HTTP, unnecessary service exposure, information disclosure, weak config writes, and insecure NVR config behaviors.
+- [x] Verification performs fixed independent HTTP/ONVIF/FFmpeg probes; findings are created only from observed behavior and reset resolves them.
+- [x] Vulnerability tests verify both active and reset/remediated behavior, including anonymous RTSP frame decoding and cross-camera denial.
+- [ ] Incorrect VLAN segmentation scenario remains blocked until Phase 3 supplies actual Linux VLAN/network isolation; it is never represented by metadata as a finding.
+- [ ] Docker deployment, loopback publication, and scenario volume boundaries; blocked by missing Docker on the development host.
 
-**Acceptance:** vulnerable services are unreachable unless a lab is active, only inside the range, and reset returns to secure/default state. Validate finding evidence with non-destructive protocol tests.
+**Acceptance:** runtime-capable scenarios require explicit loopback lab activation, are scoped to one device, and produce a finding only after a successful protocol verifier. Reset stops the actual vulnerable behavior and resolves its finding. VLAN/network scenarios remain pending the real Phase 3 network plane.
 
 ## Phase 7 — Labs and Operations
 

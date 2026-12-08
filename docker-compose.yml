@@ -6,7 +6,7 @@ services:
       CAMERA_CONFIG_DIR: /app/config
       MEDIAMTX_CONFIG_OUTPUT: /generated/mediamtx.yml
       RTSP_CREDENTIAL_MASTER: ${RTSP_CREDENTIAL_MASTER:?Run scripts/install.sh to initialize .env first}
-      ENABLE_VULNERABLE_RTSP: ${ENABLE_VULNERABLE_RTSP:-false}
+      DEVICE_MEDIA_AUTH_BASE_URL: http://device-emulator:8092/internal/media-auth
     volumes:
       - ./config:/app/config:ro
       - media-config:/generated
@@ -23,6 +23,8 @@ services:
     depends_on:
       stream-config:
         condition: service_completed_successfully
+      device-emulator:
+        condition: service_healthy
     restart: unless-stopped
     mem_limit: 256m
   stream-publisher:
@@ -87,6 +89,13 @@ services:
       DEVICE_TLS_CERT: /app/data/device-emulator.crt
       DEVICE_TLS_KEY: /app/data/device-emulator.key
       ONVIF_PUBLIC_BASE_URL: http://localhost:8081
+      ENABLE_SECURITY_SCENARIOS: ${ENABLE_SECURITY_SCENARIOS:-false}
+      SCENARIO_LAB_ISOLATION_ACK: ${SCENARIO_LAB_ISOLATION_ACK:-}
+      SCENARIO_LAB_ID: ${SCENARIO_LAB_ID:-}
+      DEVICE_EMULATOR_INTERNAL_URL: http://device-emulator:8092
+      DEVICE_HTTPS_INTERNAL_URL: https://device-emulator:8443
+      NVR_MAX_STORAGE_BYTES: ${NVR_MAX_STORAGE_BYTES:-107374182400}
+      NVR_RETENTION_DAYS: ${NVR_RETENTION_DAYS:-14}
     volumes:
       - ./config:/app/config:ro
       - range-data:/app/data
@@ -107,14 +116,21 @@ services:
       DATABASE_URL: sqlite:////app/data/cctv-range.db
       CAMERA_CONFIG_DIR: /app/config
       RTSP_CREDENTIAL_MASTER: ${RTSP_CREDENTIAL_MASTER:?Run scripts/install.sh to initialize .env first}
-      ENABLE_VULNERABLE_RTSP: ${ENABLE_VULNERABLE_RTSP:-false}
       MEDIAMTX_API_URL: http://mediamtx:9997
+      MEDIA_AUTH_CALLBACK_ENABLED: "true"
       STREAM_CONTROL_URL: http://stream-publisher:8090
       NVR_SERVICE_URL: http://nvr:8091
+      DEVICE_EMULATOR_INTERNAL_URL: http://device-emulator:8092
+      DEVICE_HTTPS_INTERNAL_URL: https://device-emulator:8443
       DEVICE_STATE_PATH: /app/data/device-behavior.sqlite3
       DEVICE_HTTP_PUBLIC_BASE_URL: http://localhost:8092
       DEVICE_HTTPS_PUBLIC_BASE_URL: https://localhost:8445
+      ENABLE_SECURITY_SCENARIOS: ${ENABLE_SECURITY_SCENARIOS:-false}
+      SCENARIO_LAB_ISOLATION_ACK: ${SCENARIO_LAB_ISOLATION_ACK:-}
+      SCENARIO_LAB_ID: ${SCENARIO_LAB_ID:-}
       RTSP_PUBLIC_BASE_URL: rtsp://localhost:8554
+      RTSP_INTERNAL_BASE_URL: rtsp://mediamtx:8554
+      ONVIF_INTERNAL_URL: http://onvif:8081
       MEDIAMTX_HLS_URL: http://mediamtx:8888
       ONVIF_HEALTH_URL: http://onvif:8081/health
       ONVIF_PUBLIC_BASE_URL: http://localhost:8081
@@ -152,6 +168,9 @@ services:
       RTSP_PUBLIC_BASE_URL: rtsp://localhost:8554
       ONVIF_PUBLIC_BASE_URL: http://localhost:8081
       ONVIF_DISCOVERY_ENABLED: "true"
+      ENABLE_SECURITY_SCENARIOS: ${ENABLE_SECURITY_SCENARIOS:-false}
+      SCENARIO_LAB_ISOLATION_ACK: ${SCENARIO_LAB_ISOLATION_ACK:-}
+      SCENARIO_LAB_ID: ${SCENARIO_LAB_ID:-}
     volumes:
       - ./config:/app/config:ro
       - range-data:/app/data

@@ -74,7 +74,7 @@ def test_nvr_records_two_streams_scales_to_twelve_and_recovers(tmp_path, monkeyp
     publisher_log = (tmp_path / "publisher.log").open("w+")
     nvr_log = (tmp_path / "nvr.log").open("w+")
     env = os.environ.copy()
-    env.update({"RTSP_CREDENTIAL_MASTER": MASTER, "ENABLE_VULNERABLE_RTSP": "false"})
+    env.update({"RTSP_CREDENTIAL_MASTER": MASTER})
     media = subprocess.Popen([MEDIAMTX_BIN, str(config_path)], env=env, stdout=media_log, stderr=subprocess.STDOUT)
     publisher = None
     nvr_process = None
