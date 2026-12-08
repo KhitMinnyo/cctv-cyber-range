@@ -20,6 +20,25 @@ from camera_manifest import camera_password, camera_username, load_cameras, stre
 
 running = True
 
+# Use local footage when available; procedural GIFs remain the fallback.
+ASSET_BY_PATTERN = {
+    "cctv_hallway": "entrance-01.mp4", "cctv_loading_bay": "loading-bay-01.mp4",
+    "cctv_lobby": "entrance-02.mp4", "cctv_corridor": "indoor-01.mp4",
+    "cctv_parking": "parking-01.mp4", "cctv_server_room": "indoor-02.mp4",
+    "cctv_perimeter": "perimeter-01.mp4", "cctv_reception": "road-01.mp4",
+    "cctv_warehouse": "extra-01.mp4", "cctv_retail": "extra-02.mov",
+    "cctv_stairwell": "indoor-02.mp4", "cctv_office": "road-02.mp4",
+}
+
+
+def source_path(camera: dict):
+    filename = ASSET_BY_PATTERN.get(camera.get("stream", {}).get("pattern", ""))
+    asset_dir = Path(os.getenv("CAMERA_ASSET_DIR", Path(__file__).resolve().parent / "assets"))
+    asset = asset_dir / filename if filename else None
+    if asset and asset.is_file() and asset.stat().st_size:
+        return asset
+    return scene_loop_path(camera)
+
 
 def stop(_signum, _frame):
     global running
@@ -47,15 +66,17 @@ def ffmpeg_command(camera: dict, ffmpeg: str, master: str, host: str, port: int,
     password = camera_password(camera, "publisher", master)
     url = f"rtsp://{username}:{password}@{host}:{port}/{stream['path']}"
     if scene_path is None:
-        scene_path = scene_loop_path(camera)
+        scene_path = source_path(camera)
     fps = int(stream["fps"])
-    return [
-        ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-re",
-        "-stream_loop", "-1", "-framerate", str(fps), "-i", str(scene_path), "-an", "-c:v", "libx264",
+    command = [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-re", "-stream_loop", "-1"]
+    if Path(scene_path).suffix.lower() == ".gif":
+        command += ["-framerate", str(fps)]
+    command += ["-i", str(scene_path), "-an", "-vf", f"scale={stream['width']}:{stream['height']}:force_original_aspect_ratio=decrease,pad={stream['width']}:{stream['height']}:(ow-iw)/2:(oh-ih)/2,fps={fps}", "-c:v", "libx264",
         "-preset", "ultrafast", "-tune", "zerolatency", "-threads", "1",
         "-g", str(fps * 2), "-pix_fmt", "yuv420p", "-f", "rtsp",
         "-rtsp_transport", "tcp", url,
     ]
+    return command
 
 
 def scene_loop_path(camera: dict):

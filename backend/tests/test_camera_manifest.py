@@ -47,8 +47,12 @@ def test_ffmpeg_source_publishes_configured_camera_scene():
     scene_path = Path(command[command.index("-i") + 1])
     assert camera["stream"]["pattern"] == "cctv_hallway"
     assert scene_for_camera(camera)["label"] == "NORTH ENTRANCE"
-    assert scene_path.name == "cam-01-scene.gif"
-    assert "-framerate" in command
-    assert command[command.index("-framerate") + 1] == str(camera["stream"]["fps"])
+    if scene_path.suffix == ".gif":
+        assert scene_path.name == "cam-01-scene.gif"
+        assert "-framerate" in command
+        assert command[command.index("-framerate") + 1] == str(camera["stream"]["fps"])
+    else:
+        assert scene_path.name == "entrance-01.mp4"
+        assert "-framerate" not in command
     assert command[command.index("-c:v") + 1] == "libx264"
     assert command[-1].endswith(camera["stream"]["path"])
