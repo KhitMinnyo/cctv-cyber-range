@@ -6,14 +6,8 @@ OS="$(uname -s)"
 ARCH="$(uname -m)"
 printf 'CCTV Cyber Range installer\nOS: %s\nArchitecture: %s\n' "$OS" "$ARCH"
 
-if ! command -v docker >/dev/null 2>&1; then
-  printf 'Docker Engine/CLI is required for Compose deployment. Install Docker Desktop on macOS or Docker Engine + Compose on Linux.\n' >&2
-  exit 1
-fi
-if ! docker compose version >/dev/null 2>&1; then
-  printf 'Docker Compose v2 plugin is required.\n' >&2
-  exit 1
-fi
+source "$ROOT/scripts/docker-env.sh"
+require_docker
 if [[ ! -f "$ROOT/.env" ]]; then
   if ! command -v openssl >/dev/null 2>&1; then
     printf 'OpenSSL is required to generate the private camera credential master key.\n' >&2

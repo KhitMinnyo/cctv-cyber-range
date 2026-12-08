@@ -206,7 +206,7 @@ def test_independent_onvif_zeep_client_reads_device_media_and_ptz():
     port = available_tcp_port()
     env = os.environ.copy()
     env.update({
-        "PYTHONPATH": "backend",
+        "PYTHONPATH": os.pathsep.join(filter(None, [str(ROOT / "backend"), env.get("PYTHONPATH")])),
         "DEVICE_STATE_PATH": str(onvif_service.device_store.path),
         "RTSP_CREDENTIAL_MASTER": MASTER,
         "RTSP_PUBLIC_BASE_URL": "rtsp://127.0.0.1:8554",

@@ -13,3 +13,8 @@ frontend/playwright-report/
 data/
 recordings/
 *.db
+
+# Optional project-local dependencies for system-Python verification
+.test-deps/
+.test-deps-install.log
+.test-verification.log
