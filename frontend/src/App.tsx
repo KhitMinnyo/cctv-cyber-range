@@ -674,10 +674,10 @@ function CameraFeed({ camera, eager = false }: { camera: Camera; eager?: boolean
 
   if (camera.status === 'offline') return <div className="camera-offline">CAMERA OFFLINE</div>
   if (camera.status === 'unknown') return <div className="camera-offline">CAMERA STATUS UNKNOWN</div>
-  if (camera.rtsp_status === 'online' && camera.hls_url && !failed) return <><div className="camera-simulated-preview" role="img" aria-label={`${camera.id} simulated camera preview`}><span className="preview-scanline" /><span className="preview-badge">SIMULATED PREVIEW</span><span className="preview-camera"><span /></span><span className="preview-caption">CONNECTING TO LIVE VIDEO</span></div><video ref={video} className="camera-player" autoPlay muted playsInline aria-label={`${camera.id} RTSP-derived live video`} /></>
-  if (camera.rtsp_status === 'online' && camera.hls_url && failed) return <div className="camera-simulated-preview" role="img" aria-label={`${camera.id} simulated camera preview`}><span className="preview-scanline" /><span className="preview-badge">SIMULATED PREVIEW</span><span className="preview-camera"><span /></span><span className="preview-caption">LIVE VIDEO UNAVAILABLE</span></div>
+  if (camera.rtsp_status === 'online' && camera.hls_url && !failed) return <><img src="/camera-previews/night-watch.gif" className="camera-gif-preview" alt={`${camera.id} simulated CCTV preview while live video connects`} /><video ref={video} className="camera-player" autoPlay muted playsInline aria-label={`${camera.id} RTSP-derived live video`} /></>
+  if (camera.rtsp_status === 'online' && camera.hls_url && failed) return <img src="/camera-previews/night-watch.gif" className="camera-gif-preview" alt={`${camera.id} simulated CCTV preview; live video unavailable`} />
   if (camera.rtsp_status === 'offline' || camera.rtsp_status === 'unknown') return <div className="camera-offline">RTSP {camera.rtsp_status.toUpperCase()}</div>
-  return <img src={camera.stream_url} alt={`${camera.id} synthetic compatibility feed`} loading={eager ? 'eager' : 'lazy'} />
+  return <img src="/camera-previews/night-watch.gif" className="camera-gif-preview" alt={`${camera.id} simulated CCTV preview`} loading={eager ? 'eager' : 'lazy'} />
 }
 
 function Metric({ title, value, unit, icon, note, trend, warning = false }: { title: string; value: number | string; unit: string; icon: React.ReactNode; note: string; trend: string; warning?: boolean }) {
