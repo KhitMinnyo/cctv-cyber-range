@@ -21,6 +21,7 @@ from .seed import seed_devices
 from .streaming import aggregate_rtsp_status, control_camera_stream, hls_url, onvif_status, onvif_url, proxy_hls, publisher_control_status, rtsp_compat_url, rtsp_control_status, rtsp_statuses, rtsp_url
 from .stream_models import StreamConfiguration, StreamStatus
 from .security_scenarios import SecurityScenarioEngine
+from .lab_engine import LabEngine
 from .video import mjpeg_stream
 
 
@@ -35,6 +36,7 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="CCTV Cyber Range API", version="0.1.0", lifespan=lifespan)
 device_store = DeviceBehaviorStore()
 security_scenarios = SecurityScenarioEngine(device_store)
+lab_engine = LabEngine(security_scenarios.scenarios, [device["device_id"] for device in device_store.list()])
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:8080", "http://127.0.0.1:8080"],
@@ -514,6 +516,31 @@ def verify_security_scenario(scenario_id: str, values: SecurityScenarioDeviceInp
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/api/labs")
+def list_labs():
+    findings = device_store.findings(limit=500)
+    labs = []
+    for lab in lab_engine.labs:
+        score = lab_engine.score(lab["lab_id"], findings)
+        labs.append({**lab, "score": score})
+    return {"scope": lab_engine.scope, "labs": labs}
+
+
+@app.post("/api/labs/{lab_id}/reset")
+def reset_lab(lab_id: str, request: Request, background_tasks: BackgroundTasks):
+    _trusted_dashboard(request)
+    try:
+        targets = lab_engine.reset_targets(lab_id, device_store.active_scenarios())
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Lab not found") from exc
+    cleared = []
+    for run in targets:
+        values = SecurityScenarioDeviceInput(device_id=run["device_id"])
+        deactivate_security_scenario(run["scenario_id"], values, request, background_tasks)
+        cleared.append({"device_id": run["device_id"], "scenario_id": run["scenario_id"]})
+    return {"lab_id": lab_id, "reset": cleared, "count": len(cleared)}
 
 
 @app.get("/api/findings")
