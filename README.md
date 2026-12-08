@@ -1,5 +1,11 @@
 # CCTV Cyber Range
 
+## Synthetic CCTV video scenes
+
+The stream publisher renders a separate deterministic scene for each camera in `config/cameras.json`. The camera's `stream.pattern` selects a preset from `streaming/scenes.py`; the checked-in manifest assigns all 12 presets across the feeds. Presets define a scene's wall/floor palette and location label. Each FFmpeg stream adds perspective details, a moving person-like silhouette, scheduled colored object, channel/location and wall-clock overlays, low-level sensor noise and lens vignette. Scene geometry and event-style overlays are rendered into the encoded frames, so RTSP, HLS and NVR recordings receive the same synchronized video. Camera IDs and per-camera phase keep the generated video repeatable across restarts.
+
+The `MOTION` badge is synthetic visual scene metadata, not a motion detector or an event emitted by the device-emulator/API. Runtime event generation is not currently integrated with this publisher. Camera scenes can be changed by editing each camera's `stream.pattern`; supported presets are listed in `streaming/scenes.py`. Unknown pattern names fall back deterministically by camera ID.
+
 An isolated training platform for CCTV security research. It includes a FastAPI/SQLite camera inventory, twelve configured stream identities, MediaMTX RTSP/HLS, a limited ONVIF service, a persistent NVR, a synthetic device behavior service, and a React control-room dashboard.
 
 > **Current scope:** the application/protocol stack includes a persistent NVR and an evidence-backed security scenario engine for synthetic device behaviors. This is not yet a full network cyber range: the `10.10.x.x` IP/MAC/VLAN inventory and `config/network.json` describe desired state only; independent interfaces, DHCP, routing, and Kali connectivity are not implemented. Docker deployment and multicast behavior have not been verified on this host. See [development status](docs/DEVELOPMENT_STATUS.md).

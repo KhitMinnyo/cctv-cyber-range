@@ -14,6 +14,7 @@ from pathlib import Path
 CONFIG_DIR = Path(os.getenv("CAMERA_CONFIG_DIR", Path(__file__).resolve().parents[1] / "config"))
 sys.path.insert(0, str(CONFIG_DIR))
 from camera_manifest import camera_password, camera_username, load_cameras, stream_control_password  # noqa: E402
+from scenes import scene_for_camera  # noqa: E402
 
 running = True
 
@@ -48,15 +49,27 @@ def ffmpeg_command(camera: dict, ffmpeg: str, master: str, host: str, port: int)
     url = f"rtsp://{username}:{password}@{host}:{port}/{stream['path']}"
     number = int(camera["device_id"][-2:])
     door_x = (18 + (number * 13) % 60) / 100
+    scene = scene_for_camera(camera)
+    phase = number * 1.37
+    subject_x = f"(iw-iw*0.07)*mod(t*0.075+{phase:.2f},1)"
     filters = ",".join((
-        "drawbox=x=0:y=0:w=iw:h=ih*0.68:color=0x354239:t=fill",
-        "drawbox=x=0:y=ih*0.68:w=iw:h=ih*0.32:color=0x202a23:t=fill",
-        f"drawbox=x=iw*{door_x}:y=ih*0.16:w=iw*0.13:h=ih*0.50:color=0x18221d:t=fill",
-        "drawbox=x=iw*0.08:y=ih*0.20:w=iw*0.15:h=ih*0.24:color=0x62776b:t=fill",
-        f"drawbox=x='iw*0.38+iw*0.25*sin(t*0.6+{number})':y=ih*0.55:w=iw*0.035:h=ih*0.24:color=0xb1a780:t=fill",
-        f"hue=h={stream['hue']}",
+        f"drawbox=x=0:y=0:w=iw:h=ih*0.69:color={scene['wall']}:t=fill",
+        f"drawbox=x=0:y=ih*0.69:w=iw:h=ih*0.31:color={scene['floor']}:t=fill",
+        "drawbox=x=0:y=ih*0.675:w=iw:h=ih*0.012:color=0xd0ccc0@0.55:t=fill",
+        f"drawbox=x=iw*{door_x}:y=ih*0.14:w=iw*0.14:h=ih*0.535:color=0x333934:t=fill",
+        f"drawbox=x=iw*{door_x+0.018:.2f}:y=ih*0.17:w=iw*0.105:h=ih*0.48:color={scene['accent']}@0.45:t=fill",
+        "drawbox=x=iw*0.06:y=ih*0.20:w=iw*0.19:h=ih*0.24:color=0xb8c0b4@0.75:t=fill",
+        "drawbox=x=iw*0.06:y=ih*0.185:w=iw*0.19:h=ih*0.018:color=0x363b38:t=fill",
+        "drawbox=x=iw*0.055:y=ih*0.44:w=iw*0.20:h=ih*0.015:color=0x373a36:t=fill",
+        "drawbox=x=iw*0.38:y=ih*0.12:w=iw*0.22:h=ih*0.025:color=0xe1ddc8@0.85:t=fill",
+        "drawbox=x=iw*0.43:y=ih*0.72:w=iw*0.012:h=ih*0.25:color=0xb7ad8d@0.5:t=fill",
+        f"drawbox=x='{subject_x}':y=ih*0.49:w=iw*0.055:h=ih*0.20:color=0x202729:t=fill",
+        f"drawbox=x='({subject_x})+iw*0.008':y=ih*0.435:w=iw*0.039:h=ih*0.065:color=0xb5a38d:t=fill",
+        f"drawbox=x='iw-iw*0.09-iw*0.08*mod(t*0.035+{phase/2:.2f},1)':y=ih*0.60:w=iw*0.075:h=ih*0.075:color={scene['accent']}:t=fill:enable='lt(mod(t+{phase:.2f},24),8)'",
+        f"drawtext=fontfile='{font_file}':text='MOTION | {scene['label']} | CH{number:02d}':fontcolor=0xffffc8:fontsize=15:box=1:boxcolor=0x181c1c@0.8:x=w-tw-12:y=12",
         f"drawtext=fontfile='{font_file}':text='{camera['device_id']} | {camera['location']}':fontcolor=white:fontsize=20:box=1:boxcolor=black@0.65:x=12:y=12",
         f"drawtext=fontfile='{font_file}':text='%{{localtime}}':fontcolor=white:fontsize=16:box=1:boxcolor=black@0.65:x=12:y=40",
+        f"hue=h={stream['hue']},noise=alls=3:allf=t+u,eq=brightness=-0.03:contrast=1.08,vignette=PI/5",
     ))
     return [
         ffmpeg,
