@@ -26,7 +26,7 @@ ASSET_BY_PATTERN = {
     "cctv_lobby": "entrance-02.mp4", "cctv_corridor": "indoor-01.mp4",
     "cctv_parking": "parking-01.mp4", "cctv_server_room": "indoor-02.mp4",
     "cctv_perimeter": "perimeter-01.mp4", "cctv_reception": "road-01.mp4",
-    "cctv_warehouse": "extra-01.mp4", "cctv_retail": "extra-02.mov",
+    "cctv_warehouse": "extra-01.mp4", "cctv_retail": "extra-02.mp4",
     "cctv_stairwell": "indoor-02.mp4", "cctv_office": "road-02.mp4",
 }
 
