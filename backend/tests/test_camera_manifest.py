@@ -39,11 +39,16 @@ def test_offline_camera_ids_are_not_published():
     assert {camera["device_id"] for camera in selected}.isdisjoint({"CAM-03", "CAM-11"})
 
 
-def test_ffmpeg_source_draws_camera_identity_timestamp_and_scene():
+def test_ffmpeg_source_publishes_configured_camera_scene():
+    from scenes import scene_for_camera
+
     camera = next(camera for camera in load_cameras() if camera["device_id"] == "CAM-01")
     command = ffmpeg_command(camera, "ffmpeg", "phase2a-test-master-secret-0123456789", "127.0.0.1", 8554)
-    source_filter = command[command.index("-vf") + 1]
+    scene_path = Path(command[command.index("-i") + 1])
     assert camera["stream"]["pattern"] == "cctv_hallway"
-    assert "CAM-01 | North entrance" in source_filter
-    assert "%{localtime}" in source_filter
-    assert "drawbox" in source_filter
+    assert scene_for_camera(camera)["label"] == "NORTH ENTRANCE"
+    assert scene_path.name == "cam-01-scene.gif"
+    assert "-framerate" in command
+    assert command[command.index("-framerate") + 1] == str(camera["stream"]["fps"])
+    assert command[command.index("-c:v") + 1] == "libx264"
+    assert command[-1].endswith(camera["stream"]["path"])

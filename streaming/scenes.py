@@ -2,6 +2,7 @@
 
 from PIL import Image, ImageDraw, ImageFont
 import math
+from PIL import ImageFilter
 
 # Scene IDs intentionally describe the desired camera view, not just a color palette.
 SCENES = {
@@ -190,6 +191,29 @@ def render_frame(camera: dict, timestamp: float, width: int, height: int) -> Ima
             d.rectangle((x,horizon*.38,x+width*.055,height*.91),fill=(122,124,117),outline=(38,41,41),width=3)
             d.rectangle((x-width*.03,horizon*.36,x+width*.085,horizon*.40),fill=(183,180,164))
         for i in range(7): d.line((width*(.18+i*.10),height,width*(.38+i*.035),horizon),fill=(204,190,125),width=max(1,width//320))
+    # Add believable room detail: perspective tile seams, acoustic ceiling panels,
+    # practical lights, signage, furniture and soft-edged architectural shadows.
+    # Keep fixed geometry deterministic so every frame of a stream is a seamless scene.
+    horizon = max(1, horizon)
+    for i in range(13):
+        u = i / 12
+        x = int(width * u)
+        draw_y = horizon + int((height - horizon) * (u ** 1.65))
+        d.line((width // 2, horizon, x, height), fill=tuple(max(0, c - 12) for c in floor), width=max(1, width // 900))
+        d.line((0, draw_y, width, draw_y), fill=tuple(min(255, c + 8) for c in floor), width=max(1, width // 800))
+    # Light fixtures, wall panels and dimensional doors create a recognizable elevated view.
+    for i in range(5):
+        lx = int(width * (.10 + i * .20))
+        d.polygon([(lx, 8), (lx + width*.07, 8), (lx + width*.10, horizon*.17), (lx-width*.025, horizon*.17)], fill=(192, 191, 169))
+        d.polygon([(lx+width*.01, 12), (lx+width*.06, 12), (lx+width*.078, horizon*.15), (lx-width*.005, horizon*.15)], fill=(225, 220, 194))
+    if kind not in {"servers", "parking", "outdoor", "perimeter", "perimeter_east", "perimeter_west"}:
+        for side in (0, 1):
+            x = int(width * (.035 if side == 0 else .865))
+            d.rectangle((x, int(horizon*.30), x+width*.10, int(horizon*.83)), fill=(68, 72, 67), outline=(35, 38, 36), width=max(1,width//500))
+            for shelf in range(3):
+                sy=int(horizon*.38+shelf*height*.11)
+                d.line((x+width*.008,sy,x+width*.092,sy),fill=(151,139,115),width=max(1,width//400))
+                d.rectangle((x+width*.02,sy-height*.065,x+width*.075,sy-height*.012),fill=(117+shelf*8,101+shelf*5,78))
     # Shadows and animated subjects remain grounded in the scene.
     seed=int(camera["device_id"][-2:]); phase=seed*1.71
     if kind in {"parking"}:
@@ -218,4 +242,11 @@ def render_frame(camera: dict, timestamp: float, width: int, height: int) -> Ima
     for y in range(0,height,3):
         for x in range((y//3+seed)%3,width,3):
             r,g,b=px[x,y]; delta=((x*17+y*13+int(t*11)+seed)%9)-4; px[x,y]=(max(0,min(255,r+delta)),max(0,min(255,g+delta)),max(0,min(255,b+delta)))
+    # Broadcast-style lens falloff and restrained chromatic sensor response.
+    vignette = Image.new("L", (width, height), 0)
+    vd = ImageDraw.Draw(vignette)
+    vd.ellipse((-width*.22, -height*.28, width*1.22, height*1.28), fill=205)
+    vignette = vignette.filter(ImageFilter.GaussianBlur(max(2, width//10)))
+    shade = Image.new("RGB", (width, height), (0, 0, 0))
+    im = Image.composite(im, shade, vignette)
     return im
