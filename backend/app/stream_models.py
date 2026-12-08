@@ -1,14 +1,4 @@
-from pathlib import Path
 from typing import Literal
-import os
-import sys
-
-# Publisher and API share one authoritative list of configured scene names.
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-CONFIG_DIR = Path(os.getenv("CAMERA_CONFIG_DIR", PROJECT_ROOT / "config"))
-sys.path.insert(0, str(CONFIG_DIR))
-sys.path.insert(0, str(PROJECT_ROOT / "streaming"))
-from scenes import SCENE_PRESETS  # noqa: E402
 
 from pydantic import BaseModel, ConfigDict, Field
 
