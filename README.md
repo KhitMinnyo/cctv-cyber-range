@@ -10,7 +10,7 @@ The stream publisher uses optional clips from `streaming/assets/` when a mapped 
 
 An isolated training platform for CCTV security research. It includes a FastAPI/SQLite camera inventory, twelve configured stream identities, MediaMTX RTSP/HLS, a limited ONVIF service, a persistent NVR, a synthetic device behavior service, and a React control-room dashboard.
 
-> **Current scope:** the application/protocol stack includes a persistent NVR and an evidence-backed security scenario engine for synthetic device behaviors. This is not yet a full network cyber range: the `10.10.x.x` IP/MAC/VLAN inventory and `config/network.json` describe desired state only; independent interfaces, DHCP, routing, and Kali connectivity are not implemented. Docker deployment and multicast behavior have not been verified on this host. See [development status](docs/DEVELOPMENT_STATUS.md).
+> **Current scope:** the application/protocol stack includes a persistent NVR and an evidence-backed security scenario engine for synthetic device behaviors. This is not yet a full network cyber range: the `10.10.x.x` IP/MAC/VLAN inventory and `config/network.json` describe desired state only; independent interfaces, DHCP, routing, and Kali connectivity are not implemented. Docker Desktop deployment was exercised; one camera failed a playback sample despite green health checks. Multicast traversal remains unverified. See the [Compose review](docs/COMPOSE_REVIEW.md). See [development status](docs/DEVELOPMENT_STATUS.md).
 
 ## Quick start
 
@@ -33,7 +33,7 @@ For local development without Compose, install `backend/requirements-dev.txt`, r
 
 ## Host support
 
-macOS and Docker Desktop can run the web/API/RTSP/HLS/ONVIF, NVR, and synthetic device emulator containers, although Compose startup has not yet been validated on a Docker-capable host. The device emulator gives each identity its own persisted profile and protocol path but not an individual IP/interface. Docker Desktop cannot provide the host Linux namespaces, bridges, VLAN interfaces, ARP behavior, nftables, or host networking needed by the full range; multicast behavior is also unverified. Do not expose the services to untrusted networks.
+macOS and Docker Desktop can run the web/API/RTSP/HLS/ONVIF, NVR, and synthetic device emulator containers; Compose build, stop and start passed on the reviewed arm64 Mac. The device emulator gives each identity its own persisted profile and protocol path but not an individual IP/interface. Docker Desktop cannot provide the host Linux namespaces, bridges, VLAN interfaces, ARP behavior, nftables, or host networking needed by the full range; multicast behavior is also unverified. Do not expose the services to untrusted networks.
 
 ## Current features
 

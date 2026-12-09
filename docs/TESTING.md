@@ -64,4 +64,4 @@ The browser test verifies that all 12 HLS `<video>` elements decode frames and t
 - TypeScript/Vite build passed; npm audit reported zero vulnerabilities.
 - MediaMTX generated config validation, Compose YAML parse, shell syntax, and `git diff --check` passed.
 - Desired topology validation passed for all five `10.10.x.x` segments; it verifies configuration only and does not provision Linux networking.
-- Compose YAML is valid, but Docker Compose build/start, NVR/device state volume and TLS-key permissions, Docker multicast, VLC, and native Linux network integration were not run because Docker/Linux tooling is unavailable here.
+- The native suite does not validate Compose. The subsequent [Compose deployment review](COMPOSE_REVIEW.md) covers actual build/start, media, SOAP and volume checks. TLS-key permissions, host multicast traversal, VLC and native Linux networking were not validated by that review.

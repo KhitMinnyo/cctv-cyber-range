@@ -23,8 +23,8 @@ This mode has one Compose bridge. Device HTTP/HTTPS routes are distinct by devic
 
 Target: a dedicated native Ubuntu Linux VM/host with Docker Engine and a separately reviewed privileged network controller. Planned network services include namespaces, veth pairs, bridge/VLAN configuration, DHCP/DNS, routing, nftables, and an authorized Kali attachment. Implementation must be isolated from production networks, deny egress by default, and provide reversible cleanup.
 
-No full Linux range Compose profile or network setup script exists yet. The current Mac host lacks Docker, iproute2, nftables, and native Linux namespaces. No host network changes were made. Mode B requires explicit operator approval before any privileged interface/firewall operation.
+No full Linux range Compose profile or network setup script exists yet. The current Mac host lacks native iproute2, nftables, and native Linux namespaces. No host network changes were made. Mode B requires explicit operator approval before any privileged interface/firewall operation.
 
 ## Mode Selection and Verification
 
-`scripts/install.sh` detects OS and missing Docker prerequisites. It currently builds compatibility services; it does not silently provision or pretend to provision Linux networking. Use `docs/TESTING.md` to distinguish native RTSP/ONVIF protocol tests from Docker and Linux network tests. Compose image build/start has not been verified on this host.
+`scripts/install.sh` detects OS and missing Docker prerequisites. It currently builds compatibility services; it does not silently provision or pretend to provision Linux networking. Use `docs/TESTING.md` to distinguish native RTSP/ONVIF protocol tests from Docker and Linux network tests. For Docker Desktop build/start, playback and persistence results, see the [Compose deployment review](COMPOSE_REVIEW.md).

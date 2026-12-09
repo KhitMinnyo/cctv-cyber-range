@@ -1,12 +1,12 @@
 # Development Status
 
-Last updated: 2026-12-07
+Last updated: 2026-12-09
 
 ## Environment
 
 - macOS Darwin 27.2, arm64; 24 GiB RAM.
 - Python 3.9.6; Node.js/npm 26.14.0 / 11.21.3.
-- Docker/Compose, system FFmpeg, iproute2, nftables, and dnsmasq are unavailable.
+- Docker Desktop/Compose is available via `scripts/docker-env.sh`. System FFmpeg, iproute2, nftables, and dnsmasq are unavailable.
 - RTSP integration used a checksum-verified MediaMTX v1.22.1 native binary and the FFmpeg binary from `imageio-ffmpeg`.
 - No host routes, interfaces, firewall rules, namespaces, or privileged network changes were made.
 
@@ -46,9 +46,9 @@ Last updated: 2026-12-07
 | Seven device profiles, persistent settings, credentials, lifecycle/events, configuration export/import | Implemented and tested with independent HTTP/HTTPS clients |
 | Security scenario activation, verification, evidence-backed findings, reset | Implemented/tested for protocol behaviors; incorrect VLAN remains blocked until Phase 3 |
 | NVR ingest/record/retention/playback | Implemented; native RTSP records verified for two simultaneous cameras and all 12 |
-| Scenario findings with protocol evidence/remediation | Implemented; learner labs/scoring remain unimplemented |
+| Scenario findings with protocol evidence/remediation | Implemented; learner lab engine present; see `backend/tests/test_lab_engine.py` |
 | User auth, central audit log, WebSockets | Not implemented; bounded device/scenario event evidence is persisted |
-| Docker Compose image build/start | Config authored; not run because Docker is unavailable |
+| Docker Compose image build/start | Passed on arm64 Docker Desktop; see [runtime evidence](COMPOSE_REVIEW.md) |
 | Docker Desktop multicast | Not verified; UDP mapping does not guarantee multicast traversal |
 | Playwright browser integration | Implemented for RTSP HLS playback and per-camera stream controls; Docker-hosted E2E remains untested |
 
@@ -64,10 +64,10 @@ Last updated: 2026-12-07
 - Security scenario integration: the anonymous RTSP scenario was enabled on CAM-01 only, independently decoded with FFmpeg while CAM-02 remained anonymous-denied, verified as a finding, then reset and rechecked as denied. HTTP scenario tests cover default/weak credentials, insecure HTTP, information disclosure, weak config writes/reset, exposed service, and NVR config disclosure/remediation. VLAN scenario reports blocked rather than simulated.
 - Generated MediaMTX configuration validated; Compose YAML parsed; shell syntax and `git diff --check` passed.
 - Desired network manifest validation confirmed five non-overlapping segments and camera IP/VLAN membership; no Linux interfaces or routes were created.
-- NVR/device-emulator Docker images and Compose startup, volume/TLS permissions, VLC, Docker multicast, and Linux network integration were not run because Docker is unavailable.
+- The [Compose deployment review](COMPOSE_REVIEW.md) supersedes earlier Docker-unavailable notes. TLS-key permissions, VLC, Docker multicast traversal and Linux network integration remain unverified.
 
 ## Next Phase
 
-Validate the NVR/device-emulator images, named-volume/TLS permissions, resource usage, and independent ONVIF behavior with Docker on a supported host. True per-camera IP/L2/L3 isolation still requires a dedicated Linux VM and explicit approval for privileged networking; the VLAN scenario remains blocked until then. Labs and scoring remain future work.
+Prioritize publisher headroom and repeated per-camera frame checks; then validate Docker-hosted browser playback and host multicast traversal. True per-camera IP/L2/L3 isolation still requires a dedicated Linux VM and explicit approval for privileged networking; the VLAN scenario remains blocked until then.
 
 See [DEVELOPMENT_AUDIT.md](DEVELOPMENT_AUDIT.md), [RTSP_ONVIF.md](RTSP_ONVIF.md), and [TESTING.md](TESTING.md).
