@@ -28,3 +28,7 @@ No full Linux range Compose profile or network setup script exists yet. The curr
 ## Mode Selection and Verification
 
 `scripts/install.sh` detects OS and missing Docker prerequisites. It currently builds compatibility services; it does not silently provision or pretend to provision Linux networking. Use `docs/TESTING.md` to distinguish native RTSP/ONVIF protocol tests from Docker and Linux network tests. For Docker Desktop build/start, playback and persistence results, see the [Compose deployment review](COMPOSE_REVIEW.md).
+
+## Phase 1 Linux network boundary
+
+VLAN 30 is reserved for the isolated attacker attachment in full Linux mode. Do not attach it to the VM management NIC or a physical LAN. Docker Desktop mode does not provision this attachment.

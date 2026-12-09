@@ -27,6 +27,8 @@ def test_network_manifest_rejects_camera_outside_assigned_segment():
 
 def test_network_manifest_lists_requested_subnets():
     document = json.loads((ROOT / "config" / "network.json").read_text())
+    attacker = next(segment for segment in document["segments"] if segment["id"] == "attacker")
+    assert attacker["vlan_id"] == 30
     cidrs = [segment["cidr"] for segment in document["segments"]]
     assert cidrs == [
         "10.10.10.0/24",
@@ -55,3 +57,20 @@ def test_network_manifest_rejects_overlapping_segments(monkeypatch, tmp_path):
 
     with pytest.raises(ValueError, match="overlaps"):
         validate_camera_assignments(load_cameras())
+
+
+@pytest.mark.parametrize(("field", "value", "error"), [
+    ("ip_address", "10.10.20.0", "Reserved camera IP"),
+    ("ip_address", "10.10.20.1", "Reserved camera IP"),
+    ("ip_address", "10.10.20.255", "Reserved camera IP"),
+    ("ip_address", "10.10.20.101", "Duplicate camera IP"),
+    ("mac_address", "02:cc:7a:0a:01:01", "Duplicate camera MAC"),
+    ("mac_address", "01:00:00:00:00:01", "Invalid camera MAC"),
+    ("mac_address", "00:00:00:00:00:00", "Invalid camera MAC"),
+    ("mac_address", "not-a-mac", "Invalid camera MAC"),
+])
+def test_rejects_unusable_or_duplicate_camera_identity(field, value, error):
+    cameras = copy.deepcopy(load_cameras())
+    cameras[1][field] = value
+    with pytest.raises(ValueError, match=error):
+        validate_camera_assignments(cameras)

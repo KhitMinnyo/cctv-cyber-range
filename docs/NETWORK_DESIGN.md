@@ -22,7 +22,7 @@ Kali namespace -- 10.10.50.0/24 -- router/firewall namespace -- VLAN 20 10.10.30
 | VLAN 10 Camera A | `10.10.20.0/24` | `10.10.20.1` (proposed) | CAM-01..06 (`10.10.20.101`..`.106`) |
 | VLAN 20 Camera B | `10.10.30.0/24` | `10.10.30.1` (proposed) | CAM-07..12 (`10.10.30.107`..`.112`) |
 | NVR | `10.10.40.0/24` | `10.10.40.1` (proposed) | NVR endpoint address not assigned |
-| Attacker | `10.10.50.0/24` | `10.10.50.1` (proposed) | Kali endpoint address not assigned |
+| Attacker (VLAN 30) | `10.10.50.0/24` | `10.10.50.1` (proposed) | Kali endpoint address not assigned |
 
 The router/firewall is the only permitted inter-segment path. Policy intent (not yet implemented): inter-segment traffic is denied by default; lab-specific, authorized access is explicitly allowed; camera segments cannot initiate to Kali; NVR management is unavailable from Kali unless an active lab permits it; external egress and host-management access are denied by default.
 
@@ -51,3 +51,9 @@ The router/firewall is the only permitted inter-segment path. Policy intent (not
 - nftables blocks forbidden VLAN paths and external egress; positive and negative packet tests run.
 - Stop/reset removes only range-owned namespaces, veths, bridge/VLAN interfaces, routes, and nftables table, and restores the pre-test host state.
 - These tests require explicit approval and a disposable Linux VM. They must never be substituted with database metadata checks.
+
+**ARP acceptance boundary:** Kali on VLAN 30 should resolve its gateway, not camera MACs on VLANs 10 and 20. Verify each camera MAC from an authorized same-VLAN observation point. Test permitted cross-VLAN access separately with routed traffic. Camera isolation also requires bridge-port filtering within each camera VLAN; a router firewall alone cannot enforce it.
+
+**Disconnected prototype:** The Linux supervisor now starts a router-local dnsmasq with static-only MAC reservations and `range.test` records for the fifteen internal endpoints. It configures no upstream DNS resolver. Router input permits DNS and DHCP. Forwarding defaults to deny, with two exceptions for the internal endpoints: management → manifest camera IPs on TCP 8443 (HTTPS), and NVR → manifest camera IPs on TCP 8554 (interleaved RTSP). Source interface and source IP must match; only established replies are allowed back. No application flow is granted to Kali. These rules do not start the application listeners. Endpoints start with static addresses, so a successful preview does not prove that a client obtained a lease. The internal attacker endpoint is not an attached Kali VM; its synthetic MAC is not a reservation for an external NIC. DHCP exchange, DNS response, daemon cleanup and service availability still require live Ubuntu evidence.
+
+**Optional endpoint workloads:** `--with-workloads` accompanies `--apply-disconnected` on the dedicated Ubuntu VM only. It requires an unprivileged `cctv-range` service account with read/execute access to the checkout and Python environment, backend and streaming Python dependencies, util-linux, OpenSSL, FFmpeg, MediaMTX 1.22.1 and a `RTSP_CREDENTIAL_MASTER` of at least 32 characters. Each camera gets its own authenticated RTSP paths, local publisher and HTTPS device route. The NVR records from manifest camera IPs; its API is loopback-only. TLS certificates are ephemeral and self-signed. Endpoint state, including recordings, is disposable; normal teardown removes it. Abrupt supervisor death can leave temporary directories that require operator cleanup. Namespace PID reporting is not a service readiness check. This mode has not passed live Ubuntu acceptance.

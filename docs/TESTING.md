@@ -65,3 +65,7 @@ The browser test verifies that all 12 HLS `<video>` elements decode frames and t
 - MediaMTX generated config validation, Compose YAML parse, shell syntax, and `git diff --check` passed.
 - Desired topology validation passed for all five `10.10.x.x` segments; it verifies configuration only and does not provision Linux networking.
 - The native suite does not validate Compose. The subsequent [Compose deployment review](COMPOSE_REVIEW.md) covers actual build/start, media, SOAP and volume checks. TLS-key permissions, host multicast traversal, VLC and native Linux networking were not validated by that review.
+
+## Phase 1 Linux network boundary
+
+Phase 1 acceptance requires positive and negative tests on the dedicated Ubuntu VM. Record the namespace, source, destination and expected decision for each path. Pair each denied probe with an allowed control and a matching drop counter: a timeout alone does not establish firewall enforcement.

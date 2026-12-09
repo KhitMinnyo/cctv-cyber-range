@@ -15,6 +15,7 @@ from .camera_config import camera_by_id, camera_username
 from .device_models import DeviceCredentialsInput, DeviceProfileInput, DeviceRestartInput, DeviceServicesInput, SecurityScenarioActivationInput, SecurityScenarioDeviceInput
 from .device_store import DeviceBehaviorStore
 from .models import Device
+from .network_client import router as network_router
 from .nvr_client import nvr_camera_states, nvr_json, open_nvr
 from .nvr_models import RecordingPolicyInput
 from .seed import seed_devices
@@ -34,6 +35,7 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="CCTV Cyber Range API", version="0.1.0", lifespan=lifespan)
+app.include_router(network_router)
 device_store = DeviceBehaviorStore()
 security_scenarios = SecurityScenarioEngine(device_store)
 lab_engine = LabEngine(security_scenarios.scenarios, [device["device_id"] for device in device_store.list()])

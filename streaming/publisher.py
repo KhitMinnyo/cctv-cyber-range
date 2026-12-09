@@ -266,7 +266,12 @@ def main():
     if len(master) < 32:
         raise SystemExit("RTSP_CREDENTIAL_MASTER must contain at least 32 characters")
 
-    manager = PublisherManager(load_cameras(), ffmpeg, master, host, port, os.getenv("CAMERA_OFFLINE_IDS", ""))
+    cameras = load_cameras()
+    if camera_id := os.getenv("RANGE_CAMERA_ID"):
+        cameras = [c for c in cameras if c["device_id"] == camera_id]
+        if len(cameras) != 1:
+            raise SystemExit("Unknown namespace camera")
+    manager = PublisherManager(cameras, ffmpeg, master, host, port, os.getenv("CAMERA_OFFLINE_IDS", ""))
     token = stream_control_password(master)
     signal.signal(signal.SIGINT, stop)
     signal.signal(signal.SIGTERM, stop)

@@ -71,3 +71,9 @@ Last updated: 2026-12-09
 Prioritize publisher headroom and repeated per-camera frame checks; then validate Docker-hosted browser playback and host multicast traversal. True per-camera IP/L2/L3 isolation still requires a dedicated Linux VM and explicit approval for privileged networking; the VLAN scenario remains blocked until then.
 
 See [DEVELOPMENT_AUDIT.md](DEVELOPMENT_AUDIT.md), [RTSP_ONVIF.md](RTSP_ONVIF.md), and [TESTING.md](TESTING.md).
+
+## Phase 1 Linux network boundary
+
+The desired-state manifest assigns VLAN 30 to the attacker subnet without changing any camera assignment. No Ubuntu controller, privileged lifecycle test, Kali result or packet-isolation evidence is claimed by this reconciliation. Phase 1 remains open.
+
+The disconnected Linux prototype (`network_controller/linux_range.py`) now generates a manifest-based topology and includes a foreground provisioning path for anonymous network namespaces, a VLAN-filtering bridge, isolated endpoint ports and a deny-all routed baseline. No physical NIC is accepted. Only its preview and command construction have been tested locally. Kernel application, crash cleanup, permitted service flows, DHCP/DNS, per-camera services and Kali attachment remain unverified or outstanding. The read-only FastAPI route still reports manifest state only.

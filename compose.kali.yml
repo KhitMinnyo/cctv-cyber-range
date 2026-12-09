@@ -1,0 +1,14 @@
+# Optional client network; apply alongside docker-compose.yml.
+services:
+  frontend:
+    networks: [default, client]
+  kali:
+    image: kalilinux/kali-rolling
+    profiles: [client]
+    command: ["sleep", "infinity"]
+    networks: [client]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+networks:
+  client:
+    internal: true

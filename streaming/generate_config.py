@@ -20,13 +20,15 @@ def load_manifest():
     return camera_password, camera_username, control_api_password, load_cameras, media_auth_callback_password
 
 
-def build_config(master: str, auth_callback_url: str = ""):
+def build_config(master: str, auth_callback_url: str = "", camera_id=None):
     camera_password, camera_username, control_api_password, load_cameras, _ = load_manifest()
     config = yaml.safe_load(TEMPLATE_PATH.read_text())
     users = []
     paths = {}
 
     for camera in load_cameras():
+        if camera_id and camera["device_id"] != camera_id:
+            continue
         path = camera["stream"]["path"]
         users.append({
             "user": camera_username(camera, "publisher"),
@@ -54,6 +56,10 @@ def build_config(master: str, auth_callback_url: str = ""):
     })
     config["authInternalUsers"] = users
     config["paths"] = paths
+    if camera_id:
+        if not paths:
+            raise ValueError("Unknown namespace camera")
+        config.update(api=False, hls=False)
     if auth_callback_url:
         config["authMethod"] = "http"
         config["authHTTPAddress"] = auth_callback_url

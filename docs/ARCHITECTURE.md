@@ -87,3 +87,9 @@ All compatibility-mode Compose services are on Compose's default network. This i
 ## Target Full-Range Boundary
 
 The full Linux range is a dedicated Ubuntu VM, not macOS Docker Desktop. A future Network Controller is a separate, narrowly scoped privileged boundary; the web API submits validated declarative intent, never shell commands. The controller creates/owns namespace, veth, bridge, VLAN, DHCP/DNS, routing and firewall state, and must support inspect/cleanup/restore. Host egress and host management access are denied by default. See [NETWORK_DESIGN.md](NETWORK_DESIGN.md) and [SECURITY_MODEL.md](SECURITY_MODEL.md).
+
+## Phase 1 Linux network boundary
+
+The full-mode controller must be separate from FastAPI. Its privileged interface should accept fixed lifecycle operations, not commands, interface names or firewall expressions supplied by HTTP clients. This is a design requirement, not a deployed service.
+
+`GET /api/network/desired-state` sends only `inspect` over the operator-configured `NETWORK_INSPECT_SOCKET`. It returns validated manifest identities, **not observed interfaces**, and reports HTTP 503 if the socket is absent or the inventory disagrees. To use the read-only service, run `python3 network_controller/inspect_service.py <socket-path>` with the socket inside an existing private directory (mode 0700) owned by the service user. Run the API as the same unprivileged user with the matching socket path. Neither process needs networking capabilities for this operation.

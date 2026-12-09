@@ -6,7 +6,7 @@
     {"id": "camera-vlan-10", "cidr": "10.10.20.0/24", "gateway": "10.10.20.1", "vlan_id": 10, "camera_ids": ["CAM-01", "CAM-02", "CAM-03", "CAM-04", "CAM-05", "CAM-06"]},
     {"id": "camera-vlan-20", "cidr": "10.10.30.0/24", "gateway": "10.10.30.1", "vlan_id": 20, "camera_ids": ["CAM-07", "CAM-08", "CAM-09", "CAM-10", "CAM-11", "CAM-12"]},
     {"id": "nvr", "cidr": "10.10.40.0/24", "gateway": "10.10.40.1", "vlan_id": null, "camera_ids": []},
-    {"id": "attacker", "cidr": "10.10.50.0/24", "gateway": "10.10.50.1", "vlan_id": null, "camera_ids": []}
+    {"id": "attacker", "cidr": "10.10.50.0/24", "gateway": "10.10.50.1", "vlan_id": 30, "camera_ids": []}
   ],
   "inter_segment_policy": "default_deny"
 }

@@ -1,6 +1,7 @@
 import ipaddress
 import json
 import os
+import re
 from pathlib import Path
 
 
@@ -44,10 +45,27 @@ def validate_camera_assignments(cameras):
             memberships[camera_id] = segment
 
     camera_ids = {camera["device_id"] for camera in cameras}
-    if set(memberships) != camera_ids:
+    if len(camera_ids) != len(cameras) or set(memberships) != camera_ids:
         raise ValueError("Network manifest camera membership must match the camera inventory")
+    seen_addresses = set()
+    seen_macs = set()
     for camera in cameras:
         segment = memberships[camera["device_id"]]
         address = ipaddress.ip_address(camera["ip_address"])
         if address not in networks[segment["id"]] or camera["vlan"] != segment.get("vlan_id"):
             raise ValueError(f"Network assignment mismatch for {camera['device_id']}")
+        network = networks[segment["id"]]
+        if address in {network.network_address, network.broadcast_address, ipaddress.ip_address(segment["gateway"])}:
+            raise ValueError(f"Reserved camera IP for {camera['device_id']}")
+        if address in seen_addresses:
+            raise ValueError(f"Duplicate camera IP for {camera['device_id']}")
+        mac = camera["mac_address"]
+        if not isinstance(mac, str) or not re.fullmatch(r"(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}", mac):
+            raise ValueError(f"Invalid camera MAC for {camera['device_id']}")
+        mac = mac.lower()
+        if int(mac[:2], 16) & 1 or mac == "00:00:00:00:00:00":
+            raise ValueError(f"Invalid camera MAC for {camera['device_id']}")
+        if mac in seen_macs:
+            raise ValueError(f"Duplicate camera MAC for {camera['device_id']}")
+        seen_addresses.add(address)
+        seen_macs.add(mac)

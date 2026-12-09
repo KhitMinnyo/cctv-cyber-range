@@ -107,8 +107,11 @@ def _device_request(device_id: str, request: Request, require_auth=True, event_s
 
 @app.middleware("http")
 async def synthetic_service_banner(request: Request, call_next):
-    response = await call_next(request)
     parts = request.url.path.strip("/").split("/")
+    if camera_id := os.getenv("RANGE_CAMERA_ID"):
+        if parts[:2] != ["devices", camera_id]:
+            return JSONResponse({"detail": "Not found"}, status_code=404)
+    response = await call_next(request)
     if len(parts) >= 2 and parts[0] == "devices":
         device = store.get(parts[1])
         if device:

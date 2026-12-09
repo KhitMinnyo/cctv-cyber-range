@@ -158,7 +158,8 @@ class NvrEngine:
     def rtsp_url(self, camera: dict):
         username = quote(camera_username(camera), safe="")
         password = quote(camera_password(camera, master=self.master), safe="")
-        return f"{self.rtsp_base}/{camera['stream']['path']}".replace("rtsp://", f"rtsp://{username}:{password}@", 1)
+        base = f"rtsp://{camera['ip_address']}:8554" if os.getenv("RANGE_CAMERA_ROUTING") == "1" else self.rtsp_base
+        return f"{base}/{camera['stream']['path']}".replace("rtsp://", f"rtsp://{username}:{password}@", 1)
 
     async def _camera_worker(self, camera: dict):
         camera_id = camera["device_id"]
